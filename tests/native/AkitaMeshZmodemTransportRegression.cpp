@@ -1,4 +1,3 @@
-#include <array>
 #include <cstdint>
 #include <iostream>
 #include <string>
@@ -14,55 +13,6 @@ FS SPIFFS;
 void advanceMillis(unsigned long delta)
 {
     fakeMillis += delta;
-}
-
-uint16_t updcrc(uint8_t value, uint16_t crc)
-{
-    crc = crc ^ (static_cast<uint16_t>(value) << 8);
-    for (int count = 0; count < 8; ++count) {
-        if (crc & 0x8000) {
-            crc = static_cast<uint16_t>((crc << 1) ^ 0x1021);
-        } else {
-            crc = static_cast<uint16_t>(crc << 1);
-        }
-    }
-    return crc;
-}
-
-std::vector<uint8_t> makeHexHeader(uint8_t type, const std::array<uint8_t, 4>& flags)
-{
-    static const char* hexChars = "0123456789ABCDEF";
-    std::vector<uint8_t> bytes = {ZPAD, ZPAD, ZDLE, ZHEX};
-    auto appendHexByte = [&](uint8_t value) {
-        bytes.push_back(static_cast<uint8_t>(hexChars[value >> 4]));
-        bytes.push_back(static_cast<uint8_t>(hexChars[value & 0x0F]));
-    };
-
-    uint16_t crc = 0;
-    crc = updcrc(type, crc);
-    appendHexByte(type);
-    for (uint8_t flag : flags) {
-        crc = updcrc(flag, crc);
-        appendHexByte(flag);
-    }
-    appendHexByte(static_cast<uint8_t>((crc >> 8) & 0xFF));
-    appendHexByte(static_cast<uint8_t>(crc & 0xFF));
-    bytes.push_back('\r');
-    bytes.push_back('\n');
-    if (type != ZFIN && type != ZACK) {
-        bytes.push_back(0x11);
-    }
-    return bytes;
-}
-
-std::array<uint8_t, 4> posFlags(uint32_t position)
-{
-    return {
-        static_cast<uint8_t>(position & 0xFF),
-        static_cast<uint8_t>((position >> 8) & 0xFF),
-        static_cast<uint8_t>((position >> 16) & 0xFF),
-        static_cast<uint8_t>((position >> 24) & 0xFF),
-    };
 }
 
 MeshPacket makeIncomingPacket(NodeNum from, uint16_t sequence, const std::vector<uint8_t>& zmodemBytes)
@@ -107,6 +57,15 @@ bool testReceiverLearnsSenderAndFlushesBufferedZrinit()
     if (!expect(mesh.sentPackets.empty(), "receiver should not emit a mesh packet before it learns the sender")) {
         return false;
     }
+
+    MeshPacket invalid = makeIncomingPacket(0xBB, 0, {0x11});
+    invalid.decoded.payload.storage[0] = 0;
+    transfer.processDataPacket(invalid);
+    invalid = makeIncomingPacket(0, 0, {0x11});
+    transfer.processDataPacket(invalid);
+    invalid = makeIncomingPacket(0xBB, 0, {});
+    transfer.processDataPacket(invalid);
+    if (!expect(mesh.sentPackets.empty(), "malformed packets must not claim the receiver")) return false;
 
     MeshPacket probe = makeIncomingPacket(0x10203040u, 0, {0x00, 0x01, 0x02});
     transfer.processDataPacket(probe);
@@ -177,7 +136,7 @@ void forwardPackets(Meshtastic& fromMesh, AkitaMeshZmodem& toTransfer, int dropS
 
 bool pumpUntilComplete(AkitaMeshZmodem& sender, Meshtastic& senderMesh,
                        AkitaMeshZmodem& receiver, Meshtastic& receiverMesh,
-                       int dropSequence = -1)
+                       int dropSequence = -1, int dropReply = -1)
 {
     int complete = 0;
     for (int i = 0; i < 2000 && complete != 3; ++i) {
@@ -185,7 +144,7 @@ bool pumpUntilComplete(AkitaMeshZmodem& sender, Meshtastic& senderMesh,
         const auto senderState = sender.loop();
         const auto receiverState = receiver.loop();
         forwardPackets(senderMesh, receiver, dropSequence);
-        forwardPackets(receiverMesh, sender);
+        forwardPackets(receiverMesh, sender, dropReply);
         if (senderState == AkitaMeshZmodem::TransferState::ERROR ||
             receiverState == AkitaMeshZmodem::TransferState::ERROR) {
             return false;
@@ -252,12 +211,11 @@ bool testMeshTransferAndRestart()
     return expect(receiverFs.getFileData("/rx2.bin") == payload, "second received file should match");
 }
 
-bool testSequenceGapDoesNotStallTransfer()
+bool testPacketLoss(int drop, int dropReply, const std::vector<uint8_t>& payload, size_t budget = AKZ_DEFAULT_MAX_PACKET_SIZE)
 {
     fakeMillis = 0;
     FS senderFs;
     FS receiverFs;
-    std::vector<uint8_t> payload(180, 0x3C);
     senderFs.setFileData("/gap.bin", payload);
 
     Meshtastic senderMesh;
@@ -270,12 +228,14 @@ bool testSequenceGapDoesNotStallTransfer()
     sender.begin(senderMesh, senderFs, nullptr);
     receiver.begin(receiverMesh, receiverFs, nullptr);
 
+    sender.setMaxPacketSize(budget);
+    receiver.setMaxPacketSize(budget);
     if (!expect(receiver.startReceive("/gap-rx.bin"), "gap receiver should start") ||
         !expect(sender.startSend("/gap.bin", receiverMesh.nodeNum), "gap sender should start")) {
         return false;
     }
-    if (!expect(pumpUntilComplete(sender, senderMesh, receiver, receiverMesh, 1),
-                "transfer should recover when mesh sequence 1 is dropped")) {
+    if (!expect(pumpUntilComplete(sender, senderMesh, receiver, receiverMesh, drop, dropReply),
+                "transfer should recover after a lost packet")) {
         return false;
     }
     return expect(receiverFs.getFileData("/gap-rx.bin") == payload, "file should survive a dropped mesh packet");
@@ -315,7 +275,20 @@ int main()
     const bool senderOk = testSenderUsesOpaqueMeshtasticPackets();
     const bool budgetOk = testDefaultPacketBudgetMatchesMeshtasticPayload();
     const bool meshOk = testMeshTransferAndRestart();
-    const bool gapOk = testSequenceGapDoesNotStallTransfer();
+    bool gapOk = true;
+    // Drop each packet in turn, including the last data fragment and final confirmation.
+    for (int direction = 0; direction < 2; ++direction) {
+        for (int n = 0; n < 11; ++n) {
+            if (!testPacketLoss(direction ? -1 : n, direction ? n : -1, std::vector<uint8_t>(580, 0x3C))) {
+                std::cerr << "Loss at sequence " << n << " direction " << direction << std::endl;
+                gapOk = false;
+            }
+        }
+    }
+    gapOk &= testPacketLoss(-1, -1, std::vector<uint8_t>(512, ZDLE));
+    std::vector<uint8_t> fragmented(800);
+    for (size_t i = 0; i < fragmented.size(); ++i) fragmented[i] = static_cast<uint8_t>(i);
+    gapOk &= testPacketLoss(16, -1, fragmented, 24);
     const bool validationOk = testPathAndDestinationValidation();
 
     if (!receiverOk || !senderOk || !budgetOk || !meshOk || !gapOk || !validationOk) {

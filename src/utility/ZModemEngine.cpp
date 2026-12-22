@@ -16,6 +16,16 @@
 // Helper constants
 const uint8_t ZERO_FLAGS[4] = {0, 0, 0, 0};
 
+static size_t readPosition(const uint8_t* flags) {
+    return size_t(flags[0]) | (size_t(flags[1]) << 8) | (size_t(flags[2]) << 16) | (size_t(flags[3]) << 24);
+}
+
+void ZModemEngine::_sendPosition(uint8_t type) {
+    uint8_t pos[4];
+    for (size_t i = 0; i < 4; ++i) pos[i] = (_bytesTransferred >> (8 * i)) & 0xff;
+    _sendHexHeader(type, pos);
+}
+
 ZModemEngine::ZModemEngine() {
     _io = nullptr;
     _file = nullptr;
@@ -213,6 +223,14 @@ bool ZModemEngine::receive(unsigned long timeout) {
     return true;
 }
 
+// A missing transport fragment breaks the byte stream. Resume header
+// scanning so the next retransmission cannot be appended to a torn frame.
+void ZModemEngine::discardPartialFrame() {
+    _inBufLen = 0;
+    if (_rState == RSTATE_READ_ZFILE) _rState = RSTATE_AWAIT_HEADER;
+    if (_rState == RSTATE_READ_ZDATA) _rState = RSTATE_AWAIT_ZDATA;
+}
+
 void ZModemEngine::abort() {
     if (_io) {
         uint8_t abortSeq[] = {ZDLE, ZCAN, ZDLE, ZCAN, ZDLE, ZCAN, ZDLE, ZCAN};
@@ -285,54 +303,28 @@ void ZModemEngine::_handleSenderLoop() {
                     }
                     break;
                 case STATE_SEND_ZFILE:
-                    if (rxType == ZRPOS) {
-                         // Ack for file, requested position
-                         size_t pos = rxFlags[0] | (rxFlags[1] << 8) | (rxFlags[2] << 16) | (rxFlags[3] << 24);
-                         if (_file) _file->seek(pos);
-                         _bytesTransferred = pos;
-                         _state = STATE_SEND_ZDATA;
-                    }
-                    break;
                 case STATE_SEND_ZDATA:
-                     if (rxType == ZACK) {
-                         // Chunk acked: clear pending resend state and reset backoff
-                         _lastDataPending = false;
-                         _retryCount = 0;
-                         _retryIntervalMs = _baseRetryIntervalMs;
-                     } else if (rxType == ZRPOS) {
-                         // Resend from pos (Error or checkpoint)
-                         size_t pos = rxFlags[0] | (rxFlags[1] << 8) | (rxFlags[2] << 16) | (rxFlags[3] << 24);
-                         if (_file) _file->seek(pos);
-                         _bytesTransferred = pos;
-                         // If we have cached data overlapping this position, mark pending so sender will retransmit
-                         if (_lastDataLen > 0 && _lastDataPos == pos) {
-                             _lastDataPending = true;
-                             _retryIntervalMs = _baseRetryIntervalMs;
-                             _lastSendTime = millis();
-                             _retryCount = 0;
-                         }
-                     }
-                     break;
                 case STATE_SEND_ZEOF:
-                    if (rxType == ZACK) {
+                    if (rxType == ZRPOS) {
+                        const size_t pos = readPosition(rxFlags);
+                        if (pos > _fileSize || !_file->seek(pos)) {
+                            _state = STATE_ERROR;
+                            return;
+                        }
+                        const bool restarting = _state != STATE_SEND_ZFILE;
+                        _bytesTransferred = pos;
+                        _lastDataPending = false;
+                        _state = STATE_SEND_ZDATA;
+                        // Read the requested position on the next tick. Replaying a
+                        // cached block after seeking would leave the file cursor behind.
+                        if (restarting) return;
+                    } else if (rxType == ZACK && _lastDataPending &&
+                               (readPosition(rxFlags) == 0 || readPosition(rxFlags) == _bytesTransferred)) {
+                        // Older peers used zero in all ACKs.
                         _lastDataPending = false;
                         _retryCount = 0;
                         _retryIntervalMs = _baseRetryIntervalMs;
-                    } else if (rxType == ZRPOS) {
-                        size_t pos = rxFlags[0] | (rxFlags[1] << 8) | (rxFlags[2] << 16) | (rxFlags[3] << 24);
-                        if (_file) {
-                            _file->seek(pos);
-                        }
-                        _bytesTransferred = pos;
-                        _lastDataPending = (_lastDataLen > 0 && _lastDataPos == pos);
-                        if (_lastDataPending) {
-                            _retryIntervalMs = _baseRetryIntervalMs;
-                            _lastSendTime = millis();
-                            _retryCount = 0;
-                        }
-                        _state = STATE_SEND_ZDATA;
-                    } else if (rxType == ZRINIT) {
-                        // Receiver ready for next file or finish
+                    } else if (rxType == ZRINIT && _state == STATE_SEND_ZEOF && !_lastDataPending) {
                         _state = STATE_SEND_ZFIN;
                     }
                     break;
@@ -365,38 +357,17 @@ void ZModemEngine::_handleSenderLoop() {
              if (millis() - _senderLastSend > 1000) {
                  _sendBinaryHeader(ZFILE, ZERO_FLAGS);
                  // Build filename\0filesize\0 in a bounded payload
-                 char payload[128];
-                 payload[0] = '\0';
-                 size_t used = 0;
-                 // copy filename
-                 if (_filename[0]) {
-                     strncpy(payload, _filename, sizeof(payload) - 1);
-                     payload[sizeof(payload) - 1] = '\0';
-                     used = strnlen(payload, sizeof(payload));
-                 }
-                 // append NUL and filesize string
-                 if (used + 1 < sizeof(payload)) {
-                     payload[used] = '\0';
-                     used += 1;
-                     // write filesize as ASCII
-                     char sizeStr[32];
-                     snprintf(sizeStr, sizeof(sizeStr), "%lu", (unsigned long)_fileSize);
-                     size_t sizeLen = strnlen(sizeStr, sizeof(sizeStr));
-                     size_t copyLen = ((used + sizeLen + 1) < sizeof(payload)) ? sizeLen : (sizeof(payload) - used - 1);
-                     if (copyLen > 0) {
-                         memcpy(payload + used, sizeStr, copyLen);
-                         used += copyLen;
-                     }
-                     // ensure trailing NUL
-                     if (used < sizeof(payload)) payload[used++] = '\0';
-                 }
-
-                 _sendDataSubpacket((const uint8_t*)payload, used, true); // End frame
+                 char payload[FILENAME_MAX_LEN + 24];
+                 const size_t used = snprintf(payload, sizeof(payload), "%s%c%lu",
+                                              _filename, 0, (unsigned long)_fileSize);
+                 _sendDataSubpacket((const uint8_t*)payload, used + 1, true);
                  _senderLastSend = millis();
              }
              break;
 
+        case STATE_SEND_ZEOF:
         case STATE_SEND_ZDATA:
+            // The final block needs the same retransmit handling as every other block.
             // If we have a pending last-data that needs retransmit and the retry timer expired, resend
             if (_lastDataPending) {
                 if (millis() - _lastSendTime >= _retryIntervalMs) {
@@ -417,6 +388,11 @@ void ZModemEngine::_handleSenderLoop() {
                     _lastSendTime = millis();
                     _retryCount++;
                     _retryIntervalMs = (unsigned long)min((unsigned long)MAX_RETRY_INTERVAL_MS, _retryIntervalMs * 2UL);
+                }
+            } else if (_state == STATE_SEND_ZEOF) {
+                if (millis() - _senderLastSend > 1000) {
+                    _sendPosition(ZEOF);
+                    _senderLastSend = millis();
                 }
             } else {
                 // Stream new file data into a buffer and send
@@ -451,18 +427,6 @@ void ZModemEngine::_handleSenderLoop() {
             }
             break;
              
-        case STATE_SEND_ZEOF:
-             if (millis() - _senderLastSend > 1000) {
-                 uint8_t pos[4];
-                 pos[0] = _bytesTransferred & 0xFF;
-                 pos[1] = (_bytesTransferred >> 8) & 0xFF;
-                 pos[2] = (_bytesTransferred >> 16) & 0xFF;
-                 pos[3] = (_bytesTransferred >> 24) & 0xFF;
-                 _sendHexHeader(ZEOF, pos);
-                 _senderLastSend = millis();
-             }
-             break;
-
         case STATE_SEND_ZFIN:
              if (millis() - _senderLastSend > 1000) {
                  _sendHexHeader(ZFIN, ZERO_FLAGS);
@@ -494,38 +458,48 @@ void ZModemEngine::_handleReceiverLoop() {
         return;
     }
 
-    if ((_rState == RSTATE_AWAIT_HEADER || _rState == RSTATE_AWAIT_ZDATA) && _inBufLen > 0) {
+    // A lost ZFIN reply causes the sender to repeat ZFIN. Stay available to
+    // answer until its OO arrives, or briefly linger if only OO was lost.
+    if (_rState == RSTATE_AWAIT_OO &&
+        ((_inBufLen >= 2 && _inBuf[0] == 'O' && _inBuf[1] == 'O') || millis() - _lastActivity > 3500)) {
+        _state = STATE_COMPLETE;
+        _rState = RSTATE_COMPLETE;
+        return;
+    }
+
+    if ((_rState == RSTATE_AWAIT_HEADER || _rState == RSTATE_AWAIT_ZDATA ||
+         _rState == RSTATE_AWAIT_ZFIN || _rState == RSTATE_AWAIT_OO) && _inBufLen > 0) {
         int res = _readHeader(rxType, rxFlags);
 
         if (res == 1) {
             _lastActivity = millis();
 
-            if (rxType == ZRQINIT) {
+            if (rxType == ZRQINIT && _rState == RSTATE_AWAIT_HEADER) {
                 _sendHexHeader(ZRINIT, ZERO_FLAGS);
                 _rState = RSTATE_AWAIT_HEADER;
-            } else if (rxType == ZFILE) {
+            } else if (rxType == ZFILE && _bytesTransferred == 0) {
                 _fileInfoIndex = 0;
                 _fileInfoEscape = false;
                 _fileInfoAwaitingCRC = false;
                 _fileInfoFrameEnd = 0;
                 _rState = RSTATE_READ_ZFILE;
-            } else if (rxType == ZDATA) {
-                _dataExpectedPos = (size_t)rxFlags[0]
-                    | ((size_t)rxFlags[1] << 8)
-                    | ((size_t)rxFlags[2] << 16)
-                    | ((size_t)rxFlags[3] << 24);
+            } else if (rxType == ZDATA && _rState == RSTATE_AWAIT_ZDATA) {
+                _dataExpectedPos = readPosition(rxFlags);
                 _dataSubpacketLen = 0;
                 _dataSubpacketEscape = false;
                 _dataSubpacketAwaitingCRC = false;
                 _dataSubpacketFrameEnd = 0;
                 _rState = RSTATE_READ_ZDATA;
-            } else if (rxType == ZEOF) {
-                _sendHexHeader(ZRINIT, ZERO_FLAGS);
-                _rState = RSTATE_AWAIT_HEADER;
-            } else if (rxType == ZFIN) {
+            } else if (rxType == ZEOF && (_rState == RSTATE_AWAIT_ZDATA || _rState == RSTATE_AWAIT_ZFIN)) {
+                if (readPosition(rxFlags) != _bytesTransferred || _bytesTransferred != _fileSize) {
+                    _sendPosition(ZRPOS);
+                } else {
+                    _sendHexHeader(ZRINIT, ZERO_FLAGS);
+                    _rState = RSTATE_AWAIT_ZFIN;
+                }
+            } else if (rxType == ZFIN && (_rState == RSTATE_AWAIT_ZFIN || _rState == RSTATE_AWAIT_OO)) {
                 _sendHexHeader(ZFIN, ZERO_FLAGS);
-                _state = STATE_COMPLETE;
-                _rState = RSTATE_COMPLETE;
+                _rState = RSTATE_AWAIT_OO;
                 return;
             } else if (rxType == ZCAN || rxType == ZABORT) {
                 _state = STATE_ERROR;
@@ -575,7 +549,10 @@ void ZModemEngine::_handleReceiverLoop() {
                     }
                 }
 
-                if (!sizeStr) {
+                char* end = nullptr;
+                const unsigned long size = sizeStr ? strtoul(sizeStr, &end, 10) : 0;
+                if (!sizeStr || sizeStr[0] < '0' || sizeStr[0] > '9' ||
+                    (*end != '\0' && *end != ' ') || size > UINT32_MAX) {
                     _sendHexHeader(ZNAK, ZERO_FLAGS);
                     _fileInfoIndex = 0;
                     _fileInfoEscape = false;
@@ -587,7 +564,7 @@ void ZModemEngine::_handleReceiverLoop() {
 
                 strncpy(_filename, filename, FILENAME_MAX_LEN - 1);
                 _filename[FILENAME_MAX_LEN - 1] = '\0';
-                _fileSize = (sizeStr[0] != '\0') ? strtoul(sizeStr, NULL, 10) : 0;
+                _fileSize = size;
 
                 _sendHexHeader(ZRPOS, ZERO_FLAGS);
                 _fileInfoIndex = 0;
@@ -651,34 +628,23 @@ void ZModemEngine::_handleReceiverLoop() {
                 crc = _updcrc(_dataSubpacketFrameEnd, crc);
                 idx = crcIdx;
 
-                if (crc == receivedCrc) {
-                    if (_dataExpectedPos > _bytesTransferred) {
-                        uint8_t pos[4];
-                        pos[0] = _bytesTransferred & 0xFF;
-                        pos[1] = (_bytesTransferred >> 8) & 0xFF;
-                        pos[2] = (_bytesTransferred >> 16) & 0xFF;
-                        pos[3] = (_bytesTransferred >> 24) & 0xFF;
-                        _sendHexHeader(ZRPOS, pos);
-                    } else if (_dataExpectedPos + _dataSubpacketLen <= _bytesTransferred) {
-                        _sendHexHeader(ZACK, ZERO_FLAGS);
-                    } else {
-                        const size_t skip = _bytesTransferred - _dataExpectedPos;
-                        if (_dataSubpacketLen > skip) {
-                            _file->write(_dataSubpacketBuffer + skip, _dataSubpacketLen - skip);
-                            _bytesTransferred += (_dataSubpacketLen - skip);
-                        }
-                        _sendHexHeader(ZACK, ZERO_FLAGS);
-                    }
-                    _lastActivity = millis();
+                if (crc != receivedCrc || _dataExpectedPos > _bytesTransferred ||
+                    _dataSubpacketLen > _fileSize - _dataExpectedPos) {
+                    _sendPosition(ZRPOS);
                 } else {
-                    uint8_t pos[4];
-                    pos[0] = _bytesTransferred & 0xFF;
-                    pos[1] = (_bytesTransferred >> 8) & 0xFF;
-                    pos[2] = (_bytesTransferred >> 16) & 0xFF;
-                    pos[3] = (_bytesTransferred >> 24) & 0xFF;
-                    _sendHexHeader(ZRPOS, pos);
-                    _lastActivity = millis();
+                    const size_t skip = _bytesTransferred - _dataExpectedPos;
+                    if (skip < _dataSubpacketLen) {
+                        const size_t length = _dataSubpacketLen - skip;
+                        if (_file->write(_dataSubpacketBuffer + skip, length) != length) {
+                            abort();
+                            _rState = RSTATE_ERROR;
+                            return;
+                        }
+                        _bytesTransferred += length;
+                    }
+                    _sendPosition(ZACK);
                 }
+                _lastActivity = millis();
 
                 _dataSubpacketLen = 0;
                 _dataSubpacketEscape = false;
@@ -1180,7 +1146,8 @@ int ZModemEngine::_readHeader(uint8_t& type, uint8_t* flags) {
             continue;
         }
 
-        if (_inBufLen >= 2 && _inBuf[1] == ZPAD) {
+        if (_inBufLen == 1) return 0; // Fragmented header prefix.
+        if (_inBuf[1] == ZPAD) {
             if (_inBufLen < 4) return 0;
             if (_inBuf[2] == ZDLE && _inBuf[3] == ZHEX) {
                 return _readHexHeader(type, flags);
@@ -1237,12 +1204,7 @@ void ZModemEngine::_fillInput() {
     int avail = _io->available();
     if (avail <= 0) return;
     size_t space = sizeof(_inBuf) - _inBufLen;
-    if (space == 0) {
-        const size_t drop = (_inBufLen > 64) ? 64 : 1;
-        memmove(_inBuf, _inBuf + drop, _inBufLen - drop);
-        _inBufLen -= drop;
-        space = sizeof(_inBuf) - _inBufLen;
-    }
+    if (space == 0) return; // Parse buffered bytes before reading more.
     int toRead = avail < (int)space ? avail : (int)space;
     for (int i = 0; i < toRead; ++i) {
         int c = _io->read();

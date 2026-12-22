@@ -45,6 +45,7 @@ public:
     }
 
     void set_to(NodeNum value) { to = value; }
+    void set_from(NodeNum value) { from = value; }
     void set_portnum(int value) { decoded.portnum = value; }
     void set_datatype(int value) { decoded.datatype = value; }
     void set_want_ack(bool value) { wantAck = value; }

@@ -66,6 +66,8 @@ public:
         RSTATE_READ_ZFILE,
         RSTATE_AWAIT_ZDATA,
         RSTATE_READ_ZDATA,
+        RSTATE_AWAIT_ZFIN,
+        RSTATE_AWAIT_OO,
         RSTATE_COMPLETE,
         RSTATE_ERROR
     };
@@ -84,6 +86,7 @@ public:
     bool send(unsigned long timeout);
     bool receive(unsigned long timeout);
     void abort();
+    void discardPartialFrame();
     void reset();
 
     // Main Loop
@@ -184,6 +187,7 @@ private:
     
     // Low Level ZModem OPS
     void _sendHexHeader(uint8_t type, const uint8_t* flags);
+    void _sendPosition(uint8_t type);
     void _sendBinaryHeader(uint8_t type, const uint8_t* flags);
     void _sendDataSubpacket(const uint8_t* data, size_t len, bool endFrame);
     

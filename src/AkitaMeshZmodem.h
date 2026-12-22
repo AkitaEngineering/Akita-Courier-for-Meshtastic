@@ -59,7 +59,6 @@ private:
     File _transferFile;
     String _filename = "";
     TransferState _currentState = TransferState::IDLE;
-    NodeNum _destinationNodeId = BROADCAST_ADDR;
 
     size_t _totalFileSize = 0;
     size_t _bytesTransferred = 0;

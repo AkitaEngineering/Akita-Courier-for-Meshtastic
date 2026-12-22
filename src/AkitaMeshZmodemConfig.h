@@ -66,7 +66,7 @@
  * Should be at least AKZ_DEFAULT_MAX_PACKET_SIZE.
  */
 #ifndef AKZ_STREAM_RX_BUFFER_SIZE
-#define AKZ_STREAM_RX_BUFFER_SIZE 512 // Enough headroom for multiple mesh packets
+#define AKZ_STREAM_RX_BUFFER_SIZE 544 // A 256-byte frame with every byte escaped, plus header and CRC
 #endif
 
 /**

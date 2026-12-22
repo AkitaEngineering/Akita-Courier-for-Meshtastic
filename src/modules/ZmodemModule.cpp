@@ -45,60 +45,37 @@ void ZmodemModule::setup() {
 
 // Loop: Called repeatedly by the firmware scheduler
 void ZmodemModule::loop() {
-    // Call the Akita ZModem library's loop function frequently
-    // This handles the ZModem state machine, timeouts, and data processing
-    AkitaMeshZmodem::TransferState currentState = akitaZmodem.loop();
-
-    // Optional: Add any module-specific periodic tasks here
-    static unsigned long lastStatusReport = 0;
-    static AkitaMeshZmodem::TransferState lastReportedState = AkitaMeshZmodem::TransferState::IDLE;
-
-    if (currentState != lastReportedState) {
-        if (currentState == AkitaMeshZmodem::TransferState::COMPLETE || currentState == AkitaMeshZmodem::TransferState::ERROR) {
-            LOG_INFO("Zmodem transfer finished. State: %d", (int)currentState);
-            akitaZmodem.reset();
-            lastReportedState = AkitaMeshZmodem::TransferState::IDLE;
-        } else {
-             LOG_INFO("Zmodem Status: %d", (int)currentState);
-             lastReportedState = currentState;
-        }
-        lastStatusReport = millis();
-    }
-    // Periodic status update if busy
-    else if (currentState != AkitaMeshZmodem::TransferState::IDLE && millis() - lastStatusReport > 15000) { // Report every 15s if active
-        LOG_INFO("Zmodem Status: %d, Transferred: %d / %d",
-                 (int)currentState,
-                 akitaZmodem.getBytesTransferred(),
-                 akitaZmodem.getTotalFileSize());
-        lastStatusReport = millis();
-    }
+    // Leave the result available to STATUS until the next transfer or ABORT.
+    // The library already logs progress and permits restart from either result.
+    akitaZmodem.loop();
 }
 
 // Handle Received Packets: Called by firmware when a packet arrives
 bool ZmodemModule::handleReceived(MeshPacket& packet) {
-    // Check if the packet is addressed to one of our PortNums
-    
+    // RECV opens a file for writing. Never act on a broadcast or a
+    // command being forwarded to a different node.
+    if (packet.to == BROADCAST_ADDR || packet.to != mesh.getNodeNum()) return false;
+
     // 1. Is it a COMMAND packet?
     if (packet.decoded.portnum == AKZ_ZMODEM_COMMAND_PORTNUM) {
         LOG_DEBUG("ZmodemModule received packet on COMMAND PortNum %d", AKZ_ZMODEM_COMMAND_PORTNUM);
 
-           // Expecting text commands (e.g., OPAQUE or TEXT_MESSAGE type)
-           if (packet.decoded.datatype == MeshPacket_DataType_OPAQUE || packet.decoded.datatype == MeshPacket_DataType_TEXT_MESSAGE) {
-              size_t payloadLen = packet.decoded.payload.length();
-              const uint8_t* payloadBuf = packet.decoded.payload.getBuffer();
-              if (payloadLen == 0 || !payloadBuf) return false;
-              char msg[256];
-              if (payloadLen >= sizeof(msg)) payloadLen = sizeof(msg) - 1;
-              memcpy(msg, payloadBuf, payloadLen);
-              msg[payloadLen] = '\0';
-              LOG_INFO("ZmodemModule received command: '%s' from 0x%x", msg, packet.from);
+        if (packet.from == 0 || packet.from == BROADCAST_ADDR || packet.from == mesh.getNodeNum() ||
+            (packet.decoded.datatype != MeshPacket_DataType_OPAQUE &&
+             packet.decoded.datatype != MeshPacket_DataType_TEXT_MESSAGE)) return false;
 
-              handleCommand(msg, packet.from);
-              return true;
-           } else {
-             LOG_DEBUG("ZmodemModule ignoring non-text packet on COMMAND PortNum %d", AKZ_ZMODEM_COMMAND_PORTNUM);
-             return false; // Let other modules or default handling take it
-        }
+        const size_t length = packet.decoded.payload.length();
+        const uint8_t* payload = packet.decoded.payload.getBuffer();
+        if (!payload || !length || length > AKZ_MESHTASTIC_MAX_PAYLOAD_LEN || memchr(payload, 0, length)) return false;
+
+        char msg[AKZ_MESHTASTIC_MAX_PAYLOAD_LEN + 1];
+        memcpy(msg, payload, length);
+        msg[length] = '\0';
+        // Commands and replies share a port. Never send a reply to a reply.
+        if (strncmp(msg, "OK:", 3) == 0 || strncmp(msg, "Error:", 6) == 0 ||
+            strncmp(msg, "State:", 6) == 0 || strncmp(msg, "Unknown command:", 16) == 0) return false;
+        handleCommand(msg, packet.from);
+        return true;
 
     // 2. Is it a DATA packet?
     } else if (packet.decoded.portnum == AKZ_ZMODEM_DATA_PORTNUM) {
@@ -127,7 +104,7 @@ void ZmodemModule::handleCommand(const char* msg, NodeNum fromNodeId) {
 
     const char* args = nullptr;
     bool isSend = false;
-    if (strncmp(msg, "ABORT", 5) == 0) {
+    if (strcmp(msg, "ABORT") == 0) {
         if (akitaZmodem.isBusy()) {
             akitaZmodem.abortTransfer();
             sendReply("OK: Transfer aborted", fromNodeId);
@@ -136,8 +113,8 @@ void ZmodemModule::handleCommand(const char* msg, NodeNum fromNodeId) {
             sendReply("OK: No active transfer", fromNodeId);
         }
         return;
-    } else if (strncmp(msg, "STATUS", 6) == 0) {
-        char buf[160];
+    } else if (strcmp(msg, "STATUS") == 0) {
+        char buf[AKZ_MESHTASTIC_MAX_PAYLOAD_LEN + 1];
         snprintf(buf, sizeof(buf), "State: %d bytes: %lu / %lu file: %s",
                  (int)akitaZmodem.getCurrentState(),
                  (unsigned long)akitaZmodem.getBytesTransferred(),
@@ -273,7 +250,8 @@ static NodeNum parseNodeId(const char* str) {
     if (str[0] == '!') {
         idStr = str + 1; // Skip the '!'
     }
-    if (strlen(idStr) > 8) return 0; // Max 8 hex digits for 32-bit ID
+    const size_t length = strlen(idStr);
+    if (!length || length > 8 || strspn(idStr, "0123456789abcdefABCDEF") != length) return 0;
 
     char* endptr;
     unsigned long nodeId = strtoul(idStr, &endptr, 16);

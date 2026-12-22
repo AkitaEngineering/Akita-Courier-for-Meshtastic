@@ -63,3 +63,6 @@ BIN/
 
 # Local configuration (if any)
 local_config.h
+
+# Python tools
+__pycache__/

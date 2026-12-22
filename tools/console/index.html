@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Akita · Meshtastic ZModem</title>
+  <link rel="icon" href="/akita.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <div class="brand"><img src="/akita.svg" width="38" height="38" alt="">Akita<span>Meshtastic ZModem</span></div>
+    <div class="actions">
+      <span id="mode" class="pill">Starting</span>
+      <button class="dark" id="radio" disabled><i data-icon="usb"></i><span>Connect radio</span></button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="heading">
+    <h1>Transfer console</h1>
+    <div class="actions">
+      <button class="quiet" id="tools" hidden><i data-icon="radio"></i>Node controls</button>
+      <button class="quiet" id="help"><i data-icon="book"></i>Quick guide</button>
+    </div>
+  </div>
+  <div role="alert" id="notice" hidden></div>
+  <div class="dashboard">
+    <form class="card compose" id="form">
+      <h2><i data-icon="arrows"></i>New transfer</h2>
+      <fieldset id="fields" disabled>
+        <div class="endpoints">
+          <div>
+            <label for="source">Sender</label>
+            <button type="button" class="node" id="source" aria-haspopup="dialog">
+              <i data-icon="radio"></i><span><strong>Select node</strong><small></small></span><i data-icon="down"></i>
+            </button>
+          </div>
+          <button type="button" id="swap" title="Swap nodes" aria-label="Swap nodes"><i data-icon="arrows"></i></button>
+          <div>
+            <label for="target">Receiver</label>
+            <button type="button" class="node" id="target" aria-haspopup="dialog">
+              <i data-icon="radio"></i><span><strong>Select node</strong><small></small></span><i data-icon="down"></i>
+            </button>
+          </div>
+        </div>
+        <div>
+          <label for="path">Source file</label>
+          <div class="input" id="drop">
+            <i data-icon="file"></i>
+            <input id="path" readonly placeholder="/survey.csv" required autocomplete="off" spellcheck="false">
+            <small id="size"></small>
+            <button type="button" id="browse">Browse</button>
+            <input type="file" id="upload" hidden>
+          </div>
+        </div>
+        <div>
+          <label for="dest">Destination path</label>
+          <div class="input"><i data-icon="folder"></i>
+            <input id="dest" value="/received.csv" placeholder="/received.csv" required autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+        <p class="hint" id="hint" hidden>Both paths refer to files on the selected nodes.</p>
+      </fieldset>
+      <p class="error" role="alert" hidden id="error"></p>
+      <button id="start" class="primary" disabled><i data-icon="send"></i><span>Start transfer</span></button>
+    </form>
+    <section class="card monitor">
+      <div class="landscape" aria-hidden="true">
+        <div class="packet"><i data-icon="right"></i></div>
+        <span id="fromName">Sender</span><span id="toName">Receiver</span>
+      </div>
+      <div class="details">
+        <div class="row">
+          <h2>Transfer status</h2>
+          <span class="pill" id="status" role="status">Ready</span>
+        </div>
+        <div class="row progress"><span id="amount">0 B</span><b id="percent">0%</b></div>
+        <progress id="progress" value="0" max="100" aria-label="Bytes received"></progress>
+        <div class="metrics">
+          <div><span><i data-icon="speed"></i>Avg. speed</span><strong id="speed">—</strong></div>
+          <div><span><i data-icon="clock"></i>Elapsed</span><strong id="elapsed">00:00</strong></div>
+          <div><span><i data-icon="timer"></i>Remaining</span><strong id="remaining">—</strong></div>
+        </div>
+        <a id="save" href="/api/file" download hidden><i data-icon="download"></i><span></span></a>
+        <p class="error" role="alert" hidden id="failure"></p>
+      </div>
+    </section>
+  </div>
+  <section class="card activity">
+    <div class="row">
+      <h2><i data-icon="terminal"></i>Activity log</h2>
+      <div class="actions">
+        <button class="quiet" id="export" title="Download activity log" aria-label="Download activity log"><i data-icon="download"></i></button>
+        <button class="quiet" id="clear"><i data-icon="trash"></i>Clear</button>
+      </div>
+    </div>
+    <div id="events" role="log" aria-label="Activity"></div>
+  </section>
+</main>
+<dialog id="guide" aria-labelledby="guide-title">
+  <h2 id="guide-title">Quick guide</h2>
+  <h3>Try a local transfer</h3>
+  <p>In simulation mode, start with the sample survey or drop a file up to 1 MiB onto the source field. The C++ engine transfers it between virtual nodes, checks every byte and makes the result available to download.</p>
+  <p>The first run builds the simulator. Its timing is for demonstration only. The latest result stays in memory until the next transfer, mode change or server shutdown.</p>
+  <h3>Transfer over the mesh</h3>
+  <ol>
+    <li>Connect a USB controller radio. Use two other nodes running Akita’s ZmodemModule on command port <span class="command-port"></span>.</li>
+    <li>Select the sender and receiver. Enter the existing file path on the sender and a new path on the receiver.</li>
+    <li>Review the paths and start. The console prepares the receiver first, then asks the sender to transmit.</li>
+  </ol>
+  <p>Use a trusted mesh. The module accepts commands from other nodes. Use Node controls to check progress or stop a transfer if the controller reconnects.</p>
+</dialog>
+<dialog id="picker" aria-labelledby="picker-title">
+  <h2 id="picker-title">Select node</h2>
+  <form id="manual" hidden>
+    <label for="nodeId">Enter a node ID</label>
+    <div class="actions"><input id="nodeId" placeholder="!a1b2c3d4" required autocomplete="off" maxlength="9"><button class="dark">Use ID</button></div>
+  </form>
+  <div id="options"></div>
+  <p class="error" role="alert" hidden></p>
+</dialog>
+<dialog id="connection" aria-labelledby="connection-title">
+  <h2 id="connection-title">Connect radio</h2>
+  <div id="setup">
+    <p>Use a Meshtastic USB radio to control two remote nodes running Akita’s ZmodemModule.</p>
+    <label for="devices">Serial port</label>
+    <div class="actions"><select id="devices"></select>
+      <button id="refresh" title="Refresh ports" aria-label="Refresh ports"><i data-icon="refresh"></i></button>
+    </div>
+    <p id="portHelp"></p>
+  </div>
+  <p id="deviceInfo" hidden></p>
+  <p class="error" role="alert" hidden></p>
+  <button id="connect" class="primary">Connect</button>
+</dialog>
+<dialog id="controls" aria-labelledby="controls-title">
+  <h2 id="controls-title">Node controls</h2>
+  <p>Check or stop a transfer on one remote node.</p>
+  <label for="controlNode">Node ID</label>
+  <input id="controlNode" list="known" placeholder="!a1b2c3d4" maxlength="9" autocomplete="off">
+  <datalist id="known"></datalist>
+  <div class="actions">
+    <button id="check" class="dark">Check status</button>
+    <button id="abort" class="red">Abort transfer</button>
+  </div>
+  <p role="status" id="controlResult"></p>
+</dialog>
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <h2 id="confirm-title">Review transfer</h2>
+  <p id="question"></p>
+  <div class="actions">
+    <button id="back">Go back</button>
+    <button id="proceed" class="dark">Confirm</button>
+  </div>
+</dialog>
+</body>
+</html>

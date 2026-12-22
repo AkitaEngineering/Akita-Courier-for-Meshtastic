@@ -16,9 +16,9 @@
 #include "AkitaMeshZmodemConfig.h" // Include our port definitions
 
 // --- Meshtastic Instance ---
-// Assuming 'mesh' is the standard global instance provided by the Meshtastic firmware/environment.
-// If running truly standalone, you might need:
-// Meshtastic mesh; // And full initialization...
+// Initialize this adapter in setup() for your board. If the firmware already
+// owns a mesh instance, use its declaration instead.
+Meshtastic mesh;
 
 
 // --- Akita ZModem Instance ---
@@ -51,7 +51,7 @@ void setup() {
     // --- Initialize Meshtastic (if needed, often handled by firmware base) ---
     // mesh.init(); // Example if needed
     // mesh.setDebugOutputStream(&Serial); // Route Meshtastic logs to Serial
-    Serial.println("Meshtastic initialized (assumed).");
+    Serial.println("Using the configured Meshtastic adapter.");
 
     // --- Set Meshtastic Packet Handler ---
     // Using polling in loop() for this example.
@@ -125,14 +125,15 @@ void loop() {
 // --- Meshtastic Packet Handler ---
 void onMeshtasticReceived(ReceivedPacket& packet) {
     
-    // 1. Check for COMMANDS (on the standard text message port for this example)
+    if (packet.to == BROADCAST_ADDR || packet.to != mesh.getNodeNum()) return;
+    // 1. Check for commands on the command port.
     if (packet.isValid && packet.decoded.portnum == AKZ_ZMODEM_COMMAND_PORTNUM && packet.decoded.payload.length() > 0) {
 
         size_t payloadLen = packet.decoded.payload.length();
         const uint8_t* payloadBuf = packet.decoded.payload.getBuffer();
         if (!payloadBuf || payloadLen == 0) return;
         char msg[256];
-        if (payloadLen >= sizeof(msg)) payloadLen = sizeof(msg) - 1;
+        if (payloadLen >= sizeof(msg) || memchr(payloadBuf, 0, payloadLen)) return;
         memcpy(msg, payloadBuf, payloadLen);
         msg[payloadLen] = '\0';
 
@@ -143,7 +144,7 @@ void onMeshtasticReceived(ReceivedPacket& packet) {
 
         const char* args = NULL;
         bool isSend = false;
-        if (strncmp(msg, "ABORT", 5) == 0) {
+        if (strcmp(msg, "ABORT") == 0) {
             if (akitaZmodem.isBusy()) {
                 akitaZmodem.abortTransfer();
                 Serial.println("Transfer aborted.");
@@ -152,7 +153,7 @@ void onMeshtasticReceived(ReceivedPacket& packet) {
                 Serial.println("No active transfer.");
             }
             return;
-        } else if (strncmp(msg, "STATUS", 6) == 0) {
+        } else if (strcmp(msg, "STATUS") == 0) {
             Serial.print("State: "); Serial.print((int)akitaZmodem.getCurrentState());
             Serial.print(" bytes: "); Serial.print(akitaZmodem.getBytesTransferred());
             Serial.print(" / "); Serial.println(akitaZmodem.getTotalFileSize());
@@ -301,7 +302,8 @@ NodeNum parseNodeId(const char* str) {
     if (str[0] == '!') {
         idStr = str + 1; // Skip the '!'
     }
-    if (strlen(idStr) > 8) return 0; // Max 8 hex digits for 32-bit ID
+    const size_t length = strlen(idStr);
+    if (!length || length > 8 || strspn(idStr, "0123456789abcdefABCDEF") != length) return 0;
 
     char* endptr;
     unsigned long nodeId = strtoul(idStr, &endptr, 16);

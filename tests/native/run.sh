@@ -21,4 +21,12 @@ echo "Building AkitaMeshZmodem transport regression tests..."
     "$ROOT/src/utility/ZModemEngine.cpp"
 "$OUT/transport_reg"
 
+echo "Building ZmodemModule command tests..."
+"$CXX" "${CXXFLAGS[@]}" -o "$OUT/module_reg" \
+    "$ROOT/tests/native/ZmodemModuleRegression.cpp" \
+    "$ROOT/src/modules/ZmodemModule.cpp" \
+    "$ROOT/src/AkitaMeshZmodem.cpp" \
+    "$ROOT/src/utility/ZModemEngine.cpp"
+"$OUT/module_reg"
+
 echo "All native tests passed."

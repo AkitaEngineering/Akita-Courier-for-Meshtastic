@@ -27,9 +27,10 @@ class MeshPacket {
 public:
     DecodedPacket decoded;
     NodeNum from = 0;
+    NodeNum to = BROADCAST_ADDR;
     void set_payload(const uint8_t* data, size_t len) { (void)data; (void)len; }
-    void set_to(NodeNum) {}
-    void set_from(NodeNum) {}
+    void set_to(NodeNum value) { to = value; }
+    void set_from(NodeNum value) { from = value; }
     void set_portnum(int) {}
     void set_datatype(int) {}
     void set_want_ack(bool) {}

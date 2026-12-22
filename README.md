@@ -4,12 +4,32 @@ Version: 1.1.1
 
 Adds reliable, targeted node-to-node file transfers to Meshtastic LoRa networks.
 
-Contents:
-
 - `AkitaMeshZmodem` — Arduino library embedding a non-blocking ZModem engine.
 - `ZmodemModule` — Meshtastic firmware module for in-firmware operation.
+- `tools/console` — local browser interface for testing and controlling transfers.
 
 License: GNU GPLv3 — see `LICENSE`.
+
+## Run the transfer console
+
+From this checkout, run the following command with Python 3.9 or newer.
+
+```bash
+python3 tools/console
+```
+
+The console opens at [127.0.0.1:8765](http://127.0.0.1:8765) in **Simulation** mode.
+Select **Start transfer** to move the sample CSV between two virtual nodes.
+The first run compiles the C++ engine with `g++` or the compiler set in `CXX`.
+You can also choose a file up to 1 MiB, watch the receiver's progress and
+download the verified result. Simulation needs no radio or online services.
+
+![Akita transfer console with two virtual nodes, source and destination fields, transfer status and activity log](docs/transfer-console.png)
+
+For **live transfers**, install `meshtastic` in the same Python environment
+and select **Connect radio**. The USB radio controls two other nodes running
+this version of `ZmodemModule`. The file must already be on the sender.
+See the [console guide](USAGE.md#transfer-console) for setup and precautions.
 
 ## Features
 
@@ -75,23 +95,27 @@ This is the preferred method for running file transfers as a service and require
     modules.push_back(new ZmodemModule(*this));
     ```
 6.  **Confirm firmware-side prerequisites:**
-    - The real Meshtastic firmware must provide `Filesystem`, `Log`, `Module`, `MeshInterface`, and the packet delivery path used by `handleReceived()`.
+    - The firmware integration must provide compatible `Filesystem`, `Log`, `Module`, `MeshInterface` and `MeshPacket` APIs. Check the adapter against your firmware version, including the `from` and `to` fields used by `handleReceived()`.
     - The filesystem must be mounted before `ZmodemModule::setup()` runs.
     - `AKZ_ZMODEM_COMMAND_PORTNUM` and `AKZ_ZMODEM_DATA_PORTNUM` must not collide with any other application ports in your firmware build.
 7.  **If you integrate the library without `ZmodemModule`:** Forward all packets received on `AKZ_ZMODEM_DATA_PORTNUM` to `akitaZmodem.processDataPacket(packet)` during any active transfer. The sender also depends on responses received on the data port.
 
 ## Usage
 
-Control is handled by sending specific text commands to the device on the **Command Port** (`AKZ_ZMODEM_COMMAND_PORTNUM`, default 250).
+Send each command to the **specific node that should execute it** on
+`AKZ_ZMODEM_COMMAND_PORTNUM` (default 250). The module ignores broadcasts.
+For a transfer from `!a1b2c3d4` to `!e5f60718`, prepare the receiver first.
 
-### Command Structure
+| Action | Command destination | Payload |
+| --- | --- | --- |
+| Prepare receiver | `!e5f60718` | `RECV:/received.bin` |
+| Start sender after the receiver replies OK | `!a1b2c3d4` | `SEND:!e5f60718:/test.bin` |
+| Query a node | Either endpoint | `STATUS` |
+| Stop a node | Each active endpoint | `ABORT` |
 
-| Action | Format | Example (using CLI) |
-| :--- | :--- | :--- |
-| **Start Send** | `SEND:!NodeID:/local/file.bin` | `meshtastic --sendtext "SEND:!a1b2c3d4:/test.txt" --portnum 250` |
-| **Start Receive**| `RECV:/save/path.bin` | `meshtastic --sendtext "RECV:/received.bin" --portnum 250` |
-| **Abort** | `ABORT` | `meshtastic --sendtext "ABORT" --portnum 250` |
-| **Status** | `STATUS` | `meshtastic --sendtext "STATUS" --portnum 250` |
+**Use a new destination path.** Opening a file for receive overwrites its
+contents immediately. Use a trusted mesh or restrict command senders in
+your integration. The module does not implement a controller allowlist.
 
 ### API Reference (Library Integration)
 
@@ -123,10 +147,10 @@ driven by `SEND:` and `RECV:` commands over the command and data ports.
 
 The PlatformIO project has been configured to allow the code to compile with
 only a stubbed Meshtastic API (see `lib/…`); this makes it possible to verify
-the ZModem engine builds even when the real firmware is not available. Native
-protocol and transport tests live in `tests/native/` and can be run with
-`tests/native/run.sh`. To perform a full on-device build the real Meshtastic
-package from the Arduino registry is required.
+the ZModem engine builds even when the real firmware is not available. Run `bash tests/native/run.sh` for the C++ tests and
+`python3 tests/test_console.py` for the console tests. The default ESP32
+build is a compile check. Its mesh adapter is a stub and its Arduino entry
+point does not run a radio service.
 
 ## Documentation updates (recent)
 

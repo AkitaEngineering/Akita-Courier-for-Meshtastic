@@ -294,6 +294,24 @@ bool testEngineTransfersCommonPayloads()
            runCoupledTransfer(twoK, "2k");
 }
 
+bool testPrematureFinish()
+{
+    fakeMillis = 0;
+    FakeStream stream;
+    File output;
+    ZModemEngine engine;
+    engine.begin(stream);
+    engine.setFileStream(&output, "/received.bin", 0);
+    engine.receive(20000);
+    stream.clearOutput();
+    stream.pushInput(makeHexHeader(ZEOF, {0, 0, 0, 0}));
+    engine.loop();
+    stream.pushInput(makeHexHeader(ZFIN, {0, 0, 0, 0}));
+    engine.loop();
+    return expect(engine.getState() == ZModemEngine::STATE_RECEIVING && stream.getOutput().empty(),
+                  "receiver must not accept a finish without a valid file header");
+}
+
 bool testReceiverStaysInReceivingState()
 {
     fakeMillis = 0;
@@ -324,7 +342,7 @@ int main()
     const bool transferOk = testEngineTransfersCommonPayloads();
     const bool receiveStateOk = testReceiverStaysInReceivingState();
 
-    if (!senderOk || !xmodemOk || !transferOk || !receiveStateOk) {
+    if (!senderOk || !xmodemOk || !transferOk || !receiveStateOk || !testPrematureFinish()) {
         return 1;
     }
 

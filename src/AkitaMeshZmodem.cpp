@@ -27,12 +27,13 @@ private:
     void _streamLog(const char* msg) { if(_debug) { _debug->print("MeshStream: "); _debug->println(msg); } }
 
     size_t maxPayloadSize() const {
-        const size_t effectiveMaxPacket = (_maxPacketSize < 4) ? 4 : _maxPacketSize;
+        const size_t effectiveMaxPacket = min(_maxPacketSize < 4 ? size_t(4) : _maxPacketSize,
+                                              size_t(AKZ_MESHTASTIC_MAX_PAYLOAD_LEN));
         return (effectiveMaxPacket < AKZ_STREAM_TX_BUFFER_SIZE) ? (effectiveMaxPacket - 3) : (AKZ_STREAM_TX_BUFFER_SIZE - 3);
     }
 
     bool sendPacket() {
-        if (_txBufferIndex == 0 || !_mesh) return true;
+        if (_txBufferIndex == 0 || !_mesh) return false;
         if (_destinationNodeId == BROADCAST_ADDR) return false;
 
         // Use a fixed-size packet buffer (avoid VLA). Ensure we don't exceed
@@ -59,10 +60,11 @@ private:
         genericPacket.set_hop_limit(_mesh->getHopLimit());
 
         bool success = _mesh->sendPacket(&genericPacket);
-        if (success) {
-            _sentPacketId++;
-            _txBufferIndex = 0;
-        }
+        // Treat a rejected packet like an on-air loss. Appending a retry to
+        // this partial frame would corrupt both and overflow the TX buffer.
+        _sentPacketId++;
+        _txBufferIndex -= dataLen;
+        if (_txBufferIndex) memmove(_txBuffer, _txBuffer + dataLen, _txBufferIndex);
         return success;
     }
 
@@ -78,24 +80,25 @@ public:
     }
     void setMaxPacketSize(size_t maxPacketSize) { _maxPacketSize = maxPacketSize; }
     
-    void pushPacket(MeshPacket& packet) {
-        if (_destinationNodeId == BROADCAST_ADDR && packet.from != BROADCAST_ADDR && packet.from != 0) {
-            setDestination(packet.from);
-        }
-        if (_destinationNodeId != BROADCAST_ADDR && packet.from != 0 && packet.from != _destinationNodeId) {
-            return;
-        }
+    // Returns true if an accepted packet follows a gap in the stream.
+    bool pushPacket(MeshPacket& packet) {
+        if (packet.decoded.portnum != AKZ_ZMODEM_DATA_PORTNUM || !packet.from ||
+            packet.from == BROADCAST_ADDR || packet.from == _mesh->getNodeNum() ||
+            (_destinationNodeId != BROADCAST_ADDR && packet.from != _destinationNodeId)) return false;
 
         const uint8_t* p = packet.decoded.payload.getBuffer();
-        if (!p || packet.decoded.payload.length() < 3 || p[0] != _packetIdentifier) return;
+        size_t length = packet.decoded.payload.length();
+        if (!p || length <= 3 || length > AKZ_MESHTASTIC_MAX_PAYLOAD_LEN || p[0] != _packetIdentifier) return false;
 
         uint16_t pid = (uint16_t)((p[1] << 8) | p[2]);
         const int16_t delta = (int16_t)(pid - _expectedPacketId);
         if (delta < 0) {
-            return;
+            return false;
         }
 
-        if (_rxBufferIndex > 0 && _rxBufferIndex < _rxBufferSize) {
+        if (delta > 0) {
+            _rxBufferIndex = _rxBufferSize = 0;
+        } else if (_rxBufferIndex > 0 && _rxBufferIndex < _rxBufferSize) {
             size_t unread = _rxBufferSize - _rxBufferIndex;
             memmove(_rxBuffer, _rxBuffer + _rxBufferIndex, unread);
             _rxBufferSize = unread;
@@ -106,11 +109,14 @@ public:
         }
 
         size_t chunkLen = packet.decoded.payload.length() - 3;
-        if ((_rxBufferSize + chunkLen) > AKZ_STREAM_RX_BUFFER_SIZE) return;
+        if ((_rxBufferSize + chunkLen) > AKZ_STREAM_RX_BUFFER_SIZE) return false;
 
+        // Bind a listening receiver only after validating a complete transport packet.
+        if (_destinationNodeId == BROADCAST_ADDR) setDestination(packet.from);
         memcpy(_rxBuffer + _rxBufferSize, p + 3, chunkLen);
         _rxBufferSize += chunkLen;
         _expectedPacketId = (uint16_t)(pid + 1);
+        return delta > 0;
     }
 
     virtual int available() override { return _rxBufferSize - _rxBufferIndex; }
@@ -139,7 +145,10 @@ public:
         if (_txBufferIndex >= maxPayloadSize()) flush();
         return 1;
     }
-    virtual void flush() override { sendPacket(); }
+    virtual void flush() override {
+        // ZRINIT may have accumulated before we knew the receiver's peer.
+        while (_txBufferIndex && sendPacket()) {}
+    }
     void reset() { _rxBufferIndex=0; _rxBufferSize=0; _txBufferIndex=0; _expectedPacketId=0; _sentPacketId=0; _destinationNodeId=BROADCAST_ADDR; }
 };
 
@@ -170,7 +179,6 @@ void AkitaMeshZmodem::_resetTransferState() {
     _bytesTransferred = 0;
     _totalFileSize = 0;
     _filename = "";
-    _destinationNodeId = BROADCAST_ADDR;
     if(_meshStream) _meshStream->reset();
     _zmodem.reset();
 }
@@ -178,19 +186,15 @@ void AkitaMeshZmodem::_resetTransferState() {
 void AkitaMeshZmodem::processDataPacket(MeshPacket& packet) {
     if (!_meshStream || !isBusy()) return;
 
-    if (_destinationNodeId != BROADCAST_ADDR && packet.from != 0 && packet.from != _destinationNodeId) {
-        return;
-    }
-    if (_destinationNodeId == BROADCAST_ADDR && packet.from != BROADCAST_ADDR && packet.from != 0) {
-        _destinationNodeId = packet.from;
-        _meshStream->setDestination(packet.from);
-    }
-    _meshStream->pushPacket(packet);
+    if (_meshStream->pushPacket(packet)) _zmodem.discardPartialFrame();
 }
 
 static bool isSafeFsPath(const char* path) {
     if (!path || path[0] != '/' || path[1] == '\0') return false;
     for (const char* p = path; *p; ++p) {
+        if ((unsigned char)*p < 0x20 || *p == 0x7f || *p == '\\' ||
+            (*p == '/' && (p[1] == '/' || !p[1])) ||
+            (*p == '/' && p[1] == '.' && (p[2] == '/' || !p[2]))) return false;
         if (p[0] == '.' && p[1] == '.' && (p[2] == '/' || p[2] == '\0') && (p == path || p[-1] == '/')) {
             return false;
         }
@@ -203,7 +207,7 @@ static bool isUnicastNode(NodeNum dest) {
 }
 
 bool AkitaMeshZmodem::startSend(const String& filePath, NodeNum dest) {
-    if (!_fs || !_meshStream || isBusy() || !isUnicastNode(dest) || !isSafeFsPath(filePath.c_str())) {
+    if (!_fs || !_meshStream || isBusy() || !isUnicastNode(dest) || dest == _mesh->getNodeNum() || !isSafeFsPath(filePath.c_str())) {
         return false;
     }
     _resetTransferState();
@@ -217,7 +221,6 @@ bool AkitaMeshZmodem::startSend(const String& filePath, NodeNum dest) {
 
     _filename = filePath;
     _totalFileSize = _transferFile.size();
-    _destinationNodeId = dest;
     _meshStream->setDestination(dest);
 
     _zmodem.setFileStream(&_transferFile, _filename, _totalFileSize);
