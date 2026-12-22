@@ -1,9 +1,14 @@
 #include <cstdint>
 #include <iostream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
+#include "AkitaCourier.h"
 #include "AkitaMeshZmodem.h"
+#include "AkitaMeshZmodemConfig.h"
+
+static_assert(std::is_same<AkitaMeshZmodem, AkitaCourier>::value, "Existing sketches must use the same transport");
 
 namespace {
 
@@ -48,7 +53,7 @@ bool testReceiverLearnsSenderAndFlushesBufferedZrinit()
     Meshtastic mesh;
     mesh.hopLimit = 5;
 
-    AkitaMeshZmodem transfer;
+    AkitaCourier transfer;
     transfer.begin(mesh, SPIFFS, nullptr);
     if (!expect(transfer.startReceive("/rx.bin"), "receiver should start")) {
         return false;
@@ -92,7 +97,7 @@ bool testSenderUsesOpaqueMeshtasticPackets()
     Meshtastic mesh;
     mesh.hopLimit = 7;
 
-    AkitaMeshZmodem transfer;
+    AkitaCourier transfer;
     transfer.begin(mesh, SPIFFS, nullptr);
     if (!expect(transfer.startSend("/tx.bin", 0x42u), "sender should start")) {
         return false;
@@ -119,7 +124,7 @@ bool testDefaultPacketBudgetMatchesMeshtasticPayload()
                   "default packet budget should match the Meshtastic decoded payload limit");
 }
 
-void forwardPackets(Meshtastic& fromMesh, AkitaMeshZmodem& toTransfer, int dropSequence = -1)
+void forwardPackets(Meshtastic& fromMesh, AkitaCourier& toTransfer, int dropSequence = -1)
 {
     for (MeshPacket packet : fromMesh.sentPackets) {
         if (dropSequence >= 0 && packet.decoded.payload.length() >= 3) {
@@ -134,8 +139,8 @@ void forwardPackets(Meshtastic& fromMesh, AkitaMeshZmodem& toTransfer, int dropS
     fromMesh.clearSentPackets();
 }
 
-bool pumpUntilComplete(AkitaMeshZmodem& sender, Meshtastic& senderMesh,
-                       AkitaMeshZmodem& receiver, Meshtastic& receiverMesh,
+bool pumpUntilComplete(AkitaCourier& sender, Meshtastic& senderMesh,
+                       AkitaCourier& receiver, Meshtastic& receiverMesh,
                        int dropSequence = -1, int dropReply = -1)
 {
     int complete = 0;
@@ -145,12 +150,12 @@ bool pumpUntilComplete(AkitaMeshZmodem& sender, Meshtastic& senderMesh,
         const auto receiverState = receiver.loop();
         forwardPackets(senderMesh, receiver, dropSequence);
         forwardPackets(receiverMesh, sender, dropReply);
-        if (senderState == AkitaMeshZmodem::TransferState::ERROR ||
-            receiverState == AkitaMeshZmodem::TransferState::ERROR) {
+        if (senderState == AkitaCourier::TransferState::ERROR ||
+            receiverState == AkitaCourier::TransferState::ERROR) {
             return false;
         }
-        if (senderState == AkitaMeshZmodem::TransferState::COMPLETE) complete |= 1;
-        if (receiverState == AkitaMeshZmodem::TransferState::COMPLETE) complete |= 2;
+        if (senderState == AkitaCourier::TransferState::COMPLETE) complete |= 1;
+        if (receiverState == AkitaCourier::TransferState::COMPLETE) complete |= 2;
     }
     return complete == 3;
 }
@@ -171,8 +176,8 @@ bool testMeshTransferAndRestart()
     senderMesh.nodeNum = 0xA1;
     receiverMesh.nodeNum = 0xB2;
 
-    AkitaMeshZmodem sender;
-    AkitaMeshZmodem receiver;
+    AkitaCourier sender;
+    AkitaCourier receiver;
     sender.begin(senderMesh, senderFs, nullptr);
     receiver.begin(receiverMesh, receiverFs, nullptr);
 
@@ -180,14 +185,14 @@ bool testMeshTransferAndRestart()
         !expect(sender.startSend("/tx.bin", receiverMesh.nodeNum), "sender should start")) {
         return false;
     }
-    if (!expect(receiver.getCurrentState() == AkitaMeshZmodem::TransferState::RECEIVING,
+    if (!expect(receiver.getCurrentState() == AkitaCourier::TransferState::RECEIVING,
                 "startReceive should report RECEIVING")) {
         return false;
     }
 
     advanceMillis(50);
     receiver.loop();
-    if (!expect(receiver.getCurrentState() == AkitaMeshZmodem::TransferState::RECEIVING,
+    if (!expect(receiver.getCurrentState() == AkitaCourier::TransferState::RECEIVING,
                 "receiver must not flip to SENDING after loop()")) {
         return false;
     }
@@ -223,8 +228,8 @@ bool testPacketLoss(int drop, int dropReply, const std::vector<uint8_t>& payload
     senderMesh.nodeNum = 0x11;
     receiverMesh.nodeNum = 0x22;
 
-    AkitaMeshZmodem sender;
-    AkitaMeshZmodem receiver;
+    AkitaCourier sender;
+    AkitaCourier receiver;
     sender.begin(senderMesh, senderFs, nullptr);
     receiver.begin(receiverMesh, receiverFs, nullptr);
 
@@ -248,7 +253,7 @@ bool testPathAndDestinationValidation()
     std::vector<uint8_t> payload = {1, 2, 3};
     fs.setFileData("/ok.bin", payload);
     Meshtastic mesh;
-    AkitaMeshZmodem transfer;
+    AkitaCourier transfer;
     transfer.begin(mesh, fs, nullptr);
 
     return expect(!transfer.startSend("ok.bin", 0x42u), "relative send path should be rejected") &&
@@ -295,6 +300,6 @@ int main()
         return 1;
     }
 
-    std::cout << "All AkitaMeshZmodem transport regression tests passed." << std::endl;
+    std::cout << "All Akita Courier transport regression tests passed." << std::endl;
     return 0;
 }

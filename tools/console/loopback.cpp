@@ -7,12 +7,12 @@
 #include <io.h>
 #endif
 
-#include "AkitaMeshZmodem.h"
+#include "AkitaCourier.h"
 
 static unsigned long ticks = 0;
 unsigned long millis() { return ticks; }
 
-static void deliver(Meshtastic& mesh, AkitaMeshZmodem& peer) {
+static void deliver(Meshtastic& mesh, AkitaCourier& peer) {
     for (auto& packet : mesh.sentPackets) peer.processDataPacket(packet);
     mesh.clearSentPackets();
 }
@@ -29,12 +29,12 @@ int main(int argc, char** argv) {
     FS sourceFs, targetFs;
     std::vector<uint8_t> input(std::istreambuf_iterator<char>(std::cin), {});
     sourceFs.setFileData(argv[3], input);
-    AkitaMeshZmodem sender, receiver;
+    AkitaCourier sender, receiver;
     sender.begin(source, sourceFs);
     receiver.begin(target, targetFs);
     if (!receiver.startReceive(argv[4]) || !sender.startSend(argv[3], target.nodeNum)) return 1;
 
-    using State = AkitaMeshZmodem::TransferState;
+    using State = AkitaCourier::TransferState;
     size_t received = 0;
     // Advance a virtual clock, reporting only the bytes the receiver has written.
     for (size_t step = 0; step < 4000 + input.size(); ++step) {

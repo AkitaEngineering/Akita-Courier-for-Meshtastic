@@ -1,4 +1,4 @@
-"""Run with python3 tools/console. All console state lives in this process."""
+"""Akita Courier for Meshtastic. Run with python3 tools/console."""
 
 import argparse
 import base64
@@ -61,7 +61,7 @@ class Console:
             self.log("info", "Building the local C++ transfer engine for this session…")
             try:
                 subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-Itests/native/stubs",
-                                "-Isrc", "tools/console/loopback.cpp", "src/AkitaMeshZmodem.cpp",
+                                "-Isrc", "tools/console/loopback.cpp", "src/AkitaCourier.cpp",
                                 "src/utility/ZModemEngine.cpp", "-o", str(self.binary)],
                                cwd=ROOT, check=True, timeout=90)
             except (OSError, subprocess.SubprocessError):
@@ -251,7 +251,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Akita Meshtastic ZModem console")
+    parser = argparse.ArgumentParser(description="Akita Courier for Meshtastic console")
     parser.add_argument("--port", type=int, default=8765, help="local HTTP port")
     parser.add_argument("--command-port", type=int, default=250, help="Meshtastic command PortNum")
     parser.add_argument("--no-browser", action="store_true")
@@ -261,7 +261,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory, ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
         app = server.app = Console(directory, args.command_port)
         url = f"http://127.0.0.1:{server.server_port}"
-        print(f"Akita transfer console · {url} · Press Ctrl+C to stop", flush=True)
+        print(f"Akita Courier for Meshtastic · {url} · Press Ctrl+C to stop", flush=True)
         if not args.no_browser:
             webbrowser.open(url)
         try:

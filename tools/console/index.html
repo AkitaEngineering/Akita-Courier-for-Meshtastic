@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Akita · Meshtastic ZModem</title>
+  <title>Akita Courier for Meshtastic · Transfer console</title>
   <link rel="icon" href="/akita.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
@@ -11,7 +11,7 @@
 <body>
 <header>
   <div class="wrap bar">
-    <div class="brand"><img src="/akita.svg" width="38" height="38" alt="">Akita<span>Meshtastic ZModem</span></div>
+    <div class="brand"><img src="/akita.svg" width="38" height="38" alt=""><div>Akita Courier <span>for Meshtastic</span></div></div>
     <div class="actions">
       <span id="mode" class="pill">Starting</span>
       <button class="dark" id="radio" disabled><i data-icon="usb"></i><span>Connect radio</span></button>
@@ -103,11 +103,11 @@
 <dialog id="guide" aria-labelledby="guide-title">
   <h2 id="guide-title">Quick guide</h2>
   <h3>Try a local transfer</h3>
-  <p>In simulation mode, start with the sample survey or drop a file up to 1 MiB onto the source field. The C++ engine transfers it between virtual nodes, checks every byte and makes the result available to download.</p>
+  <p>In simulation mode, start with the sample survey or drop a file up to 1 MiB onto the source field. Akita Courier transfers it between virtual nodes, checks every byte and makes the result available to download.</p>
   <p>The first run builds the simulator. Its timing is for demonstration only. The latest result stays in memory until the next transfer, mode change or server shutdown.</p>
   <h3>Transfer over the mesh</h3>
   <ol>
-    <li>Connect a USB controller radio. Use two other nodes running Akita’s ZmodemModule on command port <span class="command-port"></span>.</li>
+    <li>Connect a USB controller radio. Use two other nodes running the Akita Courier firmware module on command port <span class="command-port"></span>.</li>
     <li>Select the sender and receiver. Enter the existing file path on the sender and a new path on the receiver.</li>
     <li>Review the paths and start. The console prepares the receiver first, then asks the sender to transmit.</li>
   </ol>
@@ -125,7 +125,7 @@
 <dialog id="connection" aria-labelledby="connection-title">
   <h2 id="connection-title">Connect radio</h2>
   <div id="setup">
-    <p>Use a Meshtastic USB radio to control two remote nodes running Akita’s ZmodemModule.</p>
+    <p>Use a Meshtastic USB radio to control two remote nodes running the Akita Courier firmware module.</p>
     <label for="devices">Serial port</label>
     <div class="actions"><select id="devices"></select>
       <button id="refresh" title="Refresh ports" aria-label="Refresh ports"><i data-icon="refresh"></i></button>

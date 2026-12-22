@@ -1,9 +1,9 @@
-; Example PlatformIO Configuration
+; Akita Courier for Meshtastic — example sketch dependencies
 [platformio]
 default_envs = heltec_wifi_lora_32_v2
 
 [env]
-platform = espressif32
+platform = platformio/espressif32@6.12.0
 framework = arduino
 monitor_speed = 115200
 board_build.filesystem = spiffs
@@ -17,8 +17,8 @@ lib_deps =
     
     ; NO EXTERNAL ZMODEM LIB REQUIRED (Built-in)
 
-    ; Akita Library
-    symlink://.
+    ; Akita Courier for Meshtastic
+    https://github.com/AkitaEngineering/Akita-Courier-for-Meshtastic.git
 
 build_flags =
     -D CONFIG_MESHTASTIC_DEBUG_SERIAL

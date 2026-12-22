@@ -1,11 +1,11 @@
 /**
- * @file AkitaMeshZmodem.cpp
- * @brief Implementation using internal ZModemEngine.
+ * @file AkitaCourier.cpp
+ * @brief Akita Courier for Meshtastic transport and transfer lifecycle.
  * @version 1.1.0
  */
 
-#include "AkitaMeshZmodem.h"
-#include "AkitaMeshZmodemConfig.h"
+#include "AkitaCourier.h"
+#include "AkitaCourierConfig.h"
 
 // --- MeshtasticZModemStream (Transport Layer) ---
 
@@ -152,12 +152,12 @@ public:
     void reset() { _rxBufferIndex=0; _rxBufferSize=0; _txBufferIndex=0; _expectedPacketId=0; _sentPacketId=0; _destinationNodeId=BROADCAST_ADDR; }
 };
 
-// --- AkitaMeshZmodem Implementation ---
+// --- Akita Courier implementation ---
 
-AkitaMeshZmodem::AkitaMeshZmodem() {}
-AkitaMeshZmodem::~AkitaMeshZmodem() { delete _meshStream; }
+AkitaCourier::AkitaCourier() {}
+AkitaCourier::~AkitaCourier() { delete _meshStream; }
 
-void AkitaMeshZmodem::begin(Meshtastic& meshInstance, FS& filesystem, Stream* debugStream) {
+void AkitaCourier::begin(Meshtastic& meshInstance, FS& filesystem, Stream* debugStream) {
     _mesh = &meshInstance;
     _fs = &filesystem;
     _debug = debugStream;
@@ -169,11 +169,11 @@ void AkitaMeshZmodem::begin(Meshtastic& meshInstance, FS& filesystem, Stream* de
     
     _zmodem.begin(*_meshStream);
     _zmodem.setDebugStream(_debug);
-    _log("Akita ZModem Initialized (Internal Engine)");
+    _log("Akita Courier for Meshtastic initialized");
     _resetTransferState();
 }
 
-void AkitaMeshZmodem::_resetTransferState() {
+void AkitaCourier::_resetTransferState() {
     if (_transferFile) _transferFile.close();
     _currentState = TransferState::IDLE;
     _bytesTransferred = 0;
@@ -183,7 +183,7 @@ void AkitaMeshZmodem::_resetTransferState() {
     _zmodem.reset();
 }
 
-void AkitaMeshZmodem::processDataPacket(MeshPacket& packet) {
+void AkitaCourier::processDataPacket(MeshPacket& packet) {
     if (!_meshStream || !isBusy()) return;
 
     if (_meshStream->pushPacket(packet)) _zmodem.discardPartialFrame();
@@ -206,7 +206,7 @@ static bool isUnicastNode(NodeNum dest) {
     return dest != 0 && dest != 0xFFFFFFFFu && dest != BROADCAST_ADDR;
 }
 
-bool AkitaMeshZmodem::startSend(const String& filePath, NodeNum dest) {
+bool AkitaCourier::startSend(const String& filePath, NodeNum dest) {
     if (!_fs || !_meshStream || isBusy() || !isUnicastNode(dest) || dest == _mesh->getNodeNum() || !isSafeFsPath(filePath.c_str())) {
         return false;
     }
@@ -240,7 +240,7 @@ bool AkitaMeshZmodem::startSend(const String& filePath, NodeNum dest) {
     return false;
 }
 
-bool AkitaMeshZmodem::startReceive(const String& filePath) {
+bool AkitaCourier::startReceive(const String& filePath) {
     if (!_fs || !_meshStream || isBusy() || !isSafeFsPath(filePath.c_str())) {
         return false;
     }
@@ -273,30 +273,30 @@ bool AkitaMeshZmodem::startReceive(const String& filePath) {
 }
 
 // C-string overloads (convenience wrappers to avoid callers allocating Arduino Strings)
-bool AkitaMeshZmodem::startSend(const char* filePath, NodeNum dest) {
+bool AkitaCourier::startSend(const char* filePath, NodeNum dest) {
     if (!filePath) return false;
     return startSend(String(filePath), dest);
 }
 
-bool AkitaMeshZmodem::startReceive(const char* filePath) {
+bool AkitaCourier::startReceive(const char* filePath) {
     if (!filePath) return false;
     return startReceive(String(filePath));
 }
 
-void AkitaMeshZmodem::abortTransfer() {
+void AkitaCourier::abortTransfer() {
     _zmodem.abort();
     _resetTransferState();
 }
 
-void AkitaMeshZmodem::reset() {
+void AkitaCourier::reset() {
     _resetTransferState();
 }
 
-bool AkitaMeshZmodem::isBusy() const {
+bool AkitaCourier::isBusy() const {
     return _currentState == TransferState::SENDING || _currentState == TransferState::RECEIVING;
 }
 
-AkitaMeshZmodem::TransferState AkitaMeshZmodem::loop() {
+AkitaCourier::TransferState AkitaCourier::loop() {
     if (_currentState == TransferState::IDLE || _currentState == TransferState::COMPLETE || _currentState == TransferState::ERROR) return _currentState;
 
     int res = _zmodem.loop();
@@ -330,7 +330,7 @@ AkitaMeshZmodem::TransferState AkitaMeshZmodem::loop() {
 
 
 // Map internal ZModem engine states to the public TransferState and log transitions
-void AkitaMeshZmodem::_handleZmodemState(int zState) {
+void AkitaCourier::_handleZmodemState(int zState) {
     // Don't override receive or terminal states — loop() owns COMPLETE/ERROR.
     if (_currentState == TransferState::RECEIVING ||
         _currentState == TransferState::COMPLETE ||
@@ -357,20 +357,20 @@ void AkitaMeshZmodem::_handleZmodemState(int zState) {
 }
 
 // Getters & Setters
-AkitaMeshZmodem::TransferState AkitaMeshZmodem::getCurrentState() const { return _currentState; }
-size_t AkitaMeshZmodem::getBytesTransferred() const { return _bytesTransferred; }
-size_t AkitaMeshZmodem::getTotalFileSize() const { return _totalFileSize > 0 ? _totalFileSize : _zmodem.getFileSize(); }
-String AkitaMeshZmodem::getFilename() const { return _filename; }
-void AkitaMeshZmodem::setTimeout(unsigned long t) { _zmodemTimeout = t; }
-void AkitaMeshZmodem::setMaxPacketSize(size_t s) {
+AkitaCourier::TransferState AkitaCourier::getCurrentState() const { return _currentState; }
+size_t AkitaCourier::getBytesTransferred() const { return _bytesTransferred; }
+size_t AkitaCourier::getTotalFileSize() const { return _totalFileSize > 0 ? _totalFileSize : _zmodem.getFileSize(); }
+String AkitaCourier::getFilename() const { return _filename; }
+void AkitaCourier::setTimeout(unsigned long t) { _zmodemTimeout = t; }
+void AkitaCourier::setMaxPacketSize(size_t s) {
     _maxPacketSize = s;
     if (_meshStream) {
         _meshStream->setMaxPacketSize(s);
     }
 }
-void AkitaMeshZmodem::setProgressUpdateInterval(unsigned long i) { _progressUpdateInterval = i; }
+void AkitaCourier::setProgressUpdateInterval(unsigned long i) { _progressUpdateInterval = i; }
 
-void AkitaMeshZmodem::_updateProgress() {
+void AkitaCourier::_updateProgress() {
     if (_progressUpdateInterval > 0 && millis() - _lastProgressUpdate > _progressUpdateInterval) {
         char buf[128];
         if (getTotalFileSize() > 0) {
@@ -384,5 +384,5 @@ void AkitaMeshZmodem::_updateProgress() {
     }
 }
 
-void AkitaMeshZmodem::_log(const char* msg) { if(_debug) { _debug->print("[Akita] "); _debug->println(msg); } }
-void AkitaMeshZmodem::_logError(const char* msg) { if(_debug) { _debug->print("[Akita ERR] "); _debug->println(msg); } }
+void AkitaCourier::_log(const char* msg) { if(_debug) { _debug->print("[Akita Courier] "); _debug->println(msg); } }
+void AkitaCourier::_logError(const char* msg) { if(_debug) { _debug->print("[Akita Courier ERR] "); _debug->println(msg); } }

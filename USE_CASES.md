@@ -1,30 +1,14 @@
-# Practical Use Cases for Akita Meshtastic ZModem
+# Akita Courier for Meshtastic · Use cases
 
-Akita Meshtastic ZModem is an application-layer file transfer capability for Meshtastic deployments. It is designed for low-bandwidth, high-latency, intermittently connected, and multi-hop LoRa environments where file integrity matters more than raw throughput.
+Akita Courier moves files between specific Meshtastic nodes over LoRa. It works best when a small file needs to reach a particular device and the link is slow, intermittent or several hops long.
 
-Its practical role in the mesh ecosystem is straightforward: move structured operational artifacts between specific nodes over links that are usually good enough for messages, but not well served by ad hoc copy workflows or assumptions of stable IP connectivity.
+For example, a field station can save survey readings in a CSV. An operator at base can use the [transfer console](USAGE.md#transfer-console) to select the station as the sender and a second node as the receiver. The receiving node writes the CSV to its own filesystem. Courier checks each block and retries missing data.
 
-It is most useful when teams need targeted, CRC-checked, chunked delivery for artifacts that are small to medium in size but operationally important.
-
-## Operational Role in the Meshtastic Ecosystem
-
-Akita Meshtastic ZModem complements normal Meshtastic messaging by adding a transport for files that do not fit cleanly into chat, telemetry, or simple command exchange.
-
-This is relevant when:
-
-- links are intermittent or lossy
-- transfer windows are short
-- routes are multi-hop
-- internet backhaul is absent or unreliable
-- the artifact must arrive intact at a known destination node, even if delivery is slow
-
-In practice, that makes the software useful as a field data transport rather than just a messaging add-on.
-
-## Representative Operational Domains
+## Where Courier fits
 
 ### Drone and UAS Operations
 
-Typical payloads:
+#### Files to transfer
 
 - mission plans, waypoint sets, and geofence files
 - flight logs, diagnostics, and maintenance exports
@@ -32,7 +16,7 @@ Typical payloads:
 - landing references, offline maps, and recovery procedures
 - payload reports from remote aircraft support nodes
 
-Operational value:
+#### How teams use them
 
 - supports disconnected mission planning and field recovery workflows
 - allows vehicle-to-vehicle or vehicle-to-command transfer over mesh relay paths
@@ -40,7 +24,7 @@ Operational value:
 
 ### Agriculture and Rural Operations
 
-Typical payloads:
+#### Files to transfer
 
 - scouting reports and crop survey bundles
 - irrigation schedules and control configuration files
@@ -48,7 +32,7 @@ Typical payloads:
 - livestock records and remote station diagnostics
 - zipped field records moved between vehicles, sheds, and offices
 
-Operational value:
+#### How teams use them
 
 - supports data movement across large properties with uneven connectivity
 - reduces dependence on cloud or cellular links for routine field operations
@@ -56,7 +40,7 @@ Operational value:
 
 ### Security and Infrastructure Protection
 
-Typical payloads:
+#### Files to transfer
 
 - incident reports and checkpoint handoff packages
 - patrol instructions, alert summaries, and perimeter logs
@@ -64,7 +48,7 @@ Typical payloads:
 - configuration backups, device recovery notes, and access-control exports
 - operating documents for substations, depots, and temporary field sites
 
-Operational value:
+#### How teams use them
 
 - maintains file movement during outages or degraded site connectivity
 - supports private local workflows without depending on external infrastructure
@@ -72,7 +56,7 @@ Operational value:
 
 ### Search and Rescue
 
-Typical payloads:
+#### Files to transfer
 
 - search grids, route overlays, and team assignment sheets
 - clue logs, GPS tracks, and situation reports
@@ -80,7 +64,7 @@ Typical payloads:
 - compact image evidence and annotated findings
 - after-action bundles collected from remote teams
 
-Operational value:
+#### How teams use them
 
 - reduces delay between field discovery and command visibility
 - supports structured coordination artifacts, not just message traffic
@@ -88,7 +72,7 @@ Operational value:
 
 ### Research, Science, and Expedition Work
 
-Typical payloads:
+#### Files to transfer
 
 - instrument logs and sensor exports
 - calibration files and experiment configurations
@@ -96,7 +80,7 @@ Typical payloads:
 - compact processed datasets and metadata bundles
 - zipped observation collections from remote stations
 
-Operational value:
+#### How teams use them
 
 - supports distributed field collection with limited infrastructure
 - provides a practical path for moving research artifacts between edge systems
@@ -104,7 +88,7 @@ Operational value:
 
 ### Disaster Response and Emergency Coordination
 
-Typical payloads:
+#### Files to transfer
 
 - damage assessment forms and logistics requests
 - shelter status sheets and contact lists
@@ -112,7 +96,7 @@ Typical payloads:
 - field reports from isolated response teams
 - configuration files and recovery notes for temporary communications nodes
 
-Operational value:
+#### How teams use them
 
 - supports fallback workflows before fixed infrastructure is restored
 - helps move structured response data across temporary or stressed networks
@@ -120,7 +104,7 @@ Operational value:
 
 ### Remote Maintenance and Edge Device Support
 
-Typical payloads:
+#### Files to transfer
 
 - diagnostic logs from unattended systems
 - updated configuration sets and rule files
@@ -128,7 +112,7 @@ Typical payloads:
 - firmware-adjacent support artifacts and templates
 - maintenance bundles retrieved from remote assets with poor backhaul
 
-Operational value:
+#### How teams use them
 
 - helps maintain distributed mesh-connected systems over constrained links
 - simplifies support workflows for isolated devices and edge installations
@@ -136,7 +120,7 @@ Operational value:
 
 ## Best-Fit Data Classes
 
-Akita Meshtastic ZModem is particularly well suited for:
+Courier works best with small files such as the following.
 
 - mission files and route packages
 - logs and diagnostics
@@ -149,7 +133,7 @@ Akita Meshtastic ZModem is particularly well suited for:
 
 ## Less Suitable Workloads
 
-It is generally not the right tool for:
+These workloads typically need a faster link.
 
 - real-time video or audio streaming
 - very large media synchronization
@@ -157,10 +141,4 @@ It is generally not the right tool for:
 - workloads requiring immediate low-latency delivery
 - bulk transport where broadband or physical media is readily available
 
-## Summary
-
-Akita Meshtastic ZModem is useful because it gives Meshtastic deployments a practical file transport for operational data.
-
-That makes a mesh more than a path for alerts, chat, and telemetry. It allows the same network to carry the files that planning, diagnostics, coordination, and recovery workflows often depend on.
-
-Its value in the ecosystem is not as a replacement for higher-bandwidth systems, but as a reliable way to move important artifacts when infrastructure is limited and the mesh is the network that is actually available.
+[Try a simulated transfer](USAGE.md#try-a-file-without-radios) or [return to the project overview](README.md).

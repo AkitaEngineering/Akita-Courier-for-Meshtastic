@@ -1,7 +1,7 @@
 /**
  * @file ZmodemModule.h
  * @author Akita Engineering
- * @brief Meshtastic Module for handling ZModem file transfers using the AkitaMeshZmodem library.
+ * @brief Akita Courier for Meshtastic firmware module.
  * @version 1.1.0
  * @date 2025-11-17 // Updated date
  *
@@ -13,11 +13,11 @@
 
 #include "globals.h"   // Access to global objects like mesh, Filesystem
 #include "module.h"    // Base class for Meshtastic modules
-#include <AkitaMeshZmodem.h> // Include the ZModem library we created
-#include "AkitaMeshZmodemConfig.h" // Include our port definitions
+#include <AkitaCourier.h> // Include the ZModem library we created
+#include "AkitaCourierConfig.h" // Include our port definitions
 
 /**
- * @brief A Meshtastic Module to enable ZModem file transfers.
+ * @brief Connects Akita Courier to the Meshtastic firmware packet handlers.
  */
 class ZmodemModule : public Module {
 public:
@@ -47,7 +47,7 @@ public:
 
 private:
     // MeshInterface& mesh; // Already a member of the base Module class
-    AkitaMeshZmodem akitaZmodem; // Instance of our ZModem library handler
+    AkitaCourier courier; // Instance of our ZModem library handler
 
     // Optional: Add methods for handling MQTT, Serial commands if needed later
 

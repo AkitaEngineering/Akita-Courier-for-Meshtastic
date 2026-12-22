@@ -22,8 +22,8 @@ header { background: white; border-bottom: 1px solid var(--line) }
 }
 .bar, .row, .heading { justify-content: space-between }
 .bar { min-height: 76px }
-.brand { font-size: 25px; letter-spacing: -1.1px; font-weight: 780; gap: 10px }
-.brand span { border-left: 1px solid #d5dee0; padding-left: 18px; margin-left: 8px;
+.brand { font-size: 25px; letter-spacing: -1.1px; font-weight: 760; gap: 10px; white-space: nowrap }
+.brand span { margin-left: 2px;
   font-size: 15px; font-weight: 520; letter-spacing: -.2px; color: #536770 }
 .actions { gap: 14px }
 button, input, select { color: inherit; font: inherit; min-width: 0 }
@@ -187,7 +187,8 @@ dialog input, select { min-height: 42px }
 @media (max-width: 920px) {
   .dashboard { grid-template-columns: 1fr }
   .wrap { max-width: 640px }
-  .brand span { display: none }
+  .brand { line-height: 1.1; font-size: 22px }
+  .brand span { display: block; font-size: 13px; margin: 2px 0 0; letter-spacing: 0 }
   .heading { margin: 24px 0 18px }
   .bar { min-height: 66px }
   .activity { margin-top: 18px }
@@ -196,7 +197,7 @@ dialog input, select { min-height: 42px }
 @media (max-width: 580px) {
   :root { --pad: 18px; --radius: 14px }
   .wrap { width: calc(100% - 28px) }
-  .brand { font-size: 21px; gap: 5px }
+  .brand { font-size: 19px; gap: 6px; letter-spacing: -.7px }
   .brand img { width: 30px }
   .bar .actions { gap: 8px }
   #radio { padding: 9px 10px; font-size: 13px; gap: 5px }
@@ -232,15 +233,29 @@ dialog input, select { min-height: 42px }
   time { font-size: 12px }
   .event svg { height: 15px; width: 15px }
 }
+@media (max-width: 440px) {
+  #radio i { display: none }
+  #mode { padding: 5px 8px; font-size: 11px; gap: 5px }
+  #radio { font-size: 12px; padding: 9px 8px }
+  .brand { font-size: 18px }
+  .brand span { font-size: 12px }
+}
 @media (max-width: 389px) {
-  #radio i, #mode::before, #size, .metrics i, .landscape span::before { display: none }
-  #radio { font-size: 12px; padding: 8px }
+  #mode::before, #size, .metrics i, .landscape span::before { display: none }
+  .brand { font-size: 16px; gap: 4px }
+  .brand span { font-size: 11px }
+  .brand img { width: 24px }
+  #radio { padding: 9px 6px }
+  .bar .actions { gap: 5px }
   h1 { font-size: 20px }
   .endpoints .node { gap: 1px; padding: 6px }
   .endpoints .node small { font-size: 11px }
   .endpoints .node strong { font-size: 13px }
   .details h2 { font-size: 16px }
   #status { font-size: 12px; gap: 5px; padding: 5px 8px }
+}
+@media (max-width: 349px) {
+  .brand img { display: none }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before { animation: none !important; transition: none !important }

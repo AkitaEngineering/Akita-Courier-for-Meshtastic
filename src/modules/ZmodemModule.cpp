@@ -1,7 +1,7 @@
 /**
  * @file ZmodemModule.cpp
  * @author Akita Engineering
- * @brief Implementation of the Meshtastic ZModem Module.
+ * @brief Firmware module for Akita Courier for Meshtastic.
  * @version 1.1.0
  * @date 2025-11-17 // Updated date
  *
@@ -10,7 +10,7 @@
  */
 
 #include "ZmodemModule.h"
-#include "AkitaMeshZmodemConfig.h" // Include our port definitions
+#include "AkitaCourierConfig.h" // Include our port definitions
 #include "mesh-core.h" // Access to Mesh Core functionalities if needed
 #include "serial-interface.h" // For logging via LOG_INFO/LOG_ERROR etc.
 // #include "utilities.h" // For parseNodeId - not available, define locally
@@ -30,24 +30,24 @@ ZmodemModule::ZmodemModule(MeshInterface& mesh) : Module(mesh) {
 
 // Setup: Called once during firmware boot
 void ZmodemModule::setup() {
-    LOG_INFO("Initializing Zmodem Module...");
+    LOG_INFO("Initializing Akita Courier...");
 
-    // Initialize the Akita ZModem library instance
+    // Initialize the Akita Courier library instance
     // Pass the global 'mesh' instance, the global 'Filesystem', and the global 'Log' stream for debugging
-    akitaZmodem.begin(mesh, Filesystem, &Log);
+    courier.begin(mesh, Filesystem, &Log);
 
     // Optional: Configure the library if needed (using setters)
-    // akitaZmodem.setTimeout(45000);
-    // akitaZmodem.setProgressUpdateInterval(3000);
+    // courier.setTimeout(45000);
+    // courier.setProgressUpdateInterval(3000);
 
-    LOG_INFO("Zmodem Module initialized successfully. Listening for commands on PortNum %d.", AKZ_ZMODEM_COMMAND_PORTNUM);
+    LOG_INFO("Akita Courier initialized. Listening for commands on PortNum %d.", AKZ_ZMODEM_COMMAND_PORTNUM);
 }
 
 // Loop: Called repeatedly by the firmware scheduler
 void ZmodemModule::loop() {
     // Leave the result available to STATUS until the next transfer or ABORT.
     // The library already logs progress and permits restart from either result.
-    akitaZmodem.loop();
+    courier.loop();
 }
 
 // Handle Received Packets: Called by firmware when a packet arrives
@@ -81,9 +81,9 @@ bool ZmodemModule::handleReceived(MeshPacket& packet) {
     } else if (packet.decoded.portnum == AKZ_ZMODEM_DATA_PORTNUM) {
         // This is a data packet, feed it to the library's stream processor
         // Both sender and receiver consume protocol bytes on the data port.
-        if (akitaZmodem.isBusy()) {
+        if (courier.isBusy()) {
             LOG_DEBUG("ZmodemModule pushing DATA packet to library.");
-            akitaZmodem.processDataPacket(packet);
+            courier.processDataPacket(packet);
             return true; // We consumed this packet
         } else {
             LOG_DEBUG("ZmodemModule ignoring DATA packet (no active transfer).");
@@ -105,21 +105,21 @@ void ZmodemModule::handleCommand(const char* msg, NodeNum fromNodeId) {
     const char* args = nullptr;
     bool isSend = false;
     if (strcmp(msg, "ABORT") == 0) {
-        if (akitaZmodem.isBusy()) {
-            akitaZmodem.abortTransfer();
+        if (courier.isBusy()) {
+            courier.abortTransfer();
             sendReply("OK: Transfer aborted", fromNodeId);
         } else {
-            akitaZmodem.reset();
+            courier.reset();
             sendReply("OK: No active transfer", fromNodeId);
         }
         return;
     } else if (strcmp(msg, "STATUS") == 0) {
         char buf[AKZ_MESHTASTIC_MAX_PAYLOAD_LEN + 1];
         snprintf(buf, sizeof(buf), "State: %d bytes: %lu / %lu file: %s",
-                 (int)akitaZmodem.getCurrentState(),
-                 (unsigned long)akitaZmodem.getBytesTransferred(),
-                 (unsigned long)akitaZmodem.getTotalFileSize(),
-                 akitaZmodem.getFilename().c_str());
+                 (int)courier.getCurrentState(),
+                 (unsigned long)courier.getBytesTransferred(),
+                 (unsigned long)courier.getTotalFileSize(),
+                 courier.getFilename().c_str());
         sendReply(buf, fromNodeId);
         return;
     } else if (strncmp(msg, "SEND:", 5) == 0) {
@@ -137,10 +137,10 @@ void ZmodemModule::handleCommand(const char* msg, NodeNum fromNodeId) {
     }
 
     // Check if a transfer is already active
-    if (akitaZmodem.isBusy()) {
+    if (courier.isBusy()) {
         LOG_WARNING("ZmodemModule: Ignoring command '%s', transfer already in progress.", msg);
         char buf[128];
-        snprintf(buf, sizeof(buf), "Error: Transfer already in progress (State: %d)", (int)akitaZmodem.getCurrentState());
+        snprintf(buf, sizeof(buf), "Error: Transfer already in progress (State: %d)", (int)courier.getCurrentState());
         sendReply(buf, fromNodeId);
         return;
     }
@@ -155,7 +155,7 @@ void ZmodemModule::handleCommand(const char* msg, NodeNum fromNodeId) {
         }
 
         LOG_INFO("ZmodemModule: Initiating RECEIVE to '%s'", filename);
-        bool success = akitaZmodem.startReceive(filename);
+        bool success = courier.startReceive(filename);
         if (success) {
             char buf[192];
             snprintf(buf, sizeof(buf), "OK: Starting RECV to %s. Waiting for sender...", filename);
@@ -164,7 +164,7 @@ void ZmodemModule::handleCommand(const char* msg, NodeNum fromNodeId) {
             char buf[160];
             snprintf(buf, sizeof(buf), "Error: Failed to start RECV to %s", filename);
             sendReply(buf, fromNodeId);
-            LOG_ERROR("ZmodemModule: akitaZmodem.startReceive failed for '%s'", filename);
+            LOG_ERROR("ZmodemModule: courier.startReceive failed for '%s'", filename);
         }
 
     } else {
@@ -203,7 +203,7 @@ void ZmodemModule::handleCommand(const char* msg, NodeNum fromNodeId) {
         }
 
         LOG_INFO("ZmodemModule: Initiating SEND for '%s' to Node 0x%x", filename, destNodeId);
-        bool success = akitaZmodem.startSend(filename, destNodeId);
+        bool success = courier.startSend(filename, destNodeId);
         if (success) {
             char buf[192];
             snprintf(buf, sizeof(buf), "OK: Starting SEND for %s to %s", filename, nodeBuf);
@@ -212,7 +212,7 @@ void ZmodemModule::handleCommand(const char* msg, NodeNum fromNodeId) {
             char buf[160];
             snprintf(buf, sizeof(buf), "Error: Failed to start SEND for %s", filename);
             sendReply(buf, fromNodeId);
-            LOG_ERROR("ZmodemModule: akitaZmodem.startSend failed for '%s'", filename);
+            LOG_ERROR("ZmodemModule: courier.startSend failed for '%s'", filename);
         }
     }
 }

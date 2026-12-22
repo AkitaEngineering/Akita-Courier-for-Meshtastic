@@ -1,9 +1,9 @@
-# Changelog
-
-All notable changes to this project are documented here.
+# Akita Courier for Meshtastic · Changelog
 
 ## [Unreleased]
 
+- Rename the project and repository to Akita Courier for Meshtastic. New sketches can use `AkitaCourier.h` and `AkitaCourier`. Existing sketches can keep their original includes and configuration macros.
+- Refresh the console branding, desktop and mobile screenshots, installation guide and license notice. The ZModem protocol and default ports are unchanged.
 - Add a local transfer console with USB radio control, simulated nodes, byte verification, progress, cancellation and activity export.
 - Recover from missing mesh fragments and lost final acknowledgements. Check offsets, file length and writes before confirming a transfer.
 - Retain module results for STATUS, ignore broadcast commands and prevent replies from triggering command loops.

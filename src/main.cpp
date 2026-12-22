@@ -6,7 +6,7 @@
 
 #include <Arduino.h>
 #include <SPIFFS.h>
-#include "AkitaMeshZmodem.h"
+#include "AkitaCourier.h"
 
 // Provided by Meshtastic firmware when the module is copied into a firmware
 // tree. Defined here so the standalone PlatformIO build can link ZmodemModule.
@@ -14,9 +14,9 @@ FS& Filesystem = SPIFFS;
 Stream& Log = Serial;
 
 void setup() {
-    // Library is initialized by calling akitaZmodem.begin() — see examples/
+    // Library is initialized by calling courier.begin() — see examples/
 }
 
 void loop() {
-    // Library state machine is driven by akitaZmodem.loop() — see examples/
+    // Library state machine is driven by courier.loop() — see examples/
 }

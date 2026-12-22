@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-OUT="${TMPDIR:-/tmp}/akz-native-tests"
+OUT="${TMPDIR:-/tmp}/akita-courier-native-tests"
 mkdir -p "$OUT"
 
 CXX="${CXX:-g++}"
@@ -14,10 +14,10 @@ echo "Building ZModemEngine regression tests..."
     "$ROOT/src/utility/ZModemEngine.cpp"
 "$OUT/engine_reg"
 
-echo "Building AkitaMeshZmodem transport regression tests..."
+echo "Building Akita Courier transport regression tests..."
 "$CXX" "${CXXFLAGS[@]}" -o "$OUT/transport_reg" \
-    "$ROOT/tests/native/AkitaMeshZmodemTransportRegression.cpp" \
-    "$ROOT/src/AkitaMeshZmodem.cpp" \
+    "$ROOT/tests/native/AkitaCourierTransportRegression.cpp" \
+    "$ROOT/src/AkitaCourier.cpp" \
     "$ROOT/src/utility/ZModemEngine.cpp"
 "$OUT/transport_reg"
 
@@ -25,7 +25,7 @@ echo "Building ZmodemModule command tests..."
 "$CXX" "${CXXFLAGS[@]}" -o "$OUT/module_reg" \
     "$ROOT/tests/native/ZmodemModuleRegression.cpp" \
     "$ROOT/src/modules/ZmodemModule.cpp" \
-    "$ROOT/src/AkitaMeshZmodem.cpp" \
+    "$ROOT/src/AkitaCourier.cpp" \
     "$ROOT/src/utility/ZModemEngine.cpp"
 "$OUT/module_reg"
 

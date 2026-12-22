@@ -1,7 +1,7 @@
 /**
  * @file Basic_Transfer.ino
  * @author Akita Engineering
- * @brief Example sketch demonstrating basic file transfer using the AkitaMeshZmodem library.
+ * @brief Example sketch for Akita Courier for Meshtastic.
  * Initiates transfers based on commands received via Meshtastic text messages.
  * @version 1.1.0
  * @date 2025-11-17 // Updated date
@@ -12,8 +12,8 @@
 
 #include <Meshtastic.h>      // Main Meshtastic library header
 #include <SPIFFS.h>          // Using SPIFFS for file storage in this example
-#include "AkitaMeshZmodem.h" // Include the library header
-#include "AkitaMeshZmodemConfig.h" // Include our port definitions
+#include "AkitaCourier.h" // Include the library header
+#include "AkitaCourierConfig.h" // Include our port definitions
 
 // --- Meshtastic Instance ---
 // Initialize this adapter in setup() for your board. If the firmware already
@@ -21,8 +21,8 @@
 Meshtastic mesh;
 
 
-// --- Akita ZModem Instance ---
-AkitaMeshZmodem akitaZmodem;
+// --- Akita Courier Instance ---
+AkitaCourier courier;
 
 // --- Configuration ---
 const char* TEST_FILENAME_TXT = "/test_transfer.txt";
@@ -37,7 +37,7 @@ NodeNum parseNodeId(const char* str); // Helper to parse Node ID
 void setup() {
     Serial.begin(115200);
     delay(2000); // Wait for serial connection
-    Serial.println("\n\n--- Akita Meshtastic ZModem - Basic Transfer Example ---");
+    Serial.println("\n\n--- Akita Courier for Meshtastic - Basic Transfer Example ---");
 
     // --- Initialize Filesystem ---
     Serial.print("Initializing SPIFFS... ");
@@ -58,10 +58,10 @@ void setup() {
     Serial.println("Packet handling will be done via polling in loop().");
 
 
-    // --- Initialize Akita ZModem Library ---
+    // --- Initialize Akita Courier Library ---
     // Pass the Meshtastic instance, the filesystem (SPIFFS), and Serial for debug output
-    akitaZmodem.begin(mesh, SPIFFS, &Serial);
-    Serial.println("AkitaMeshZmodem library initialized.");
+    courier.begin(mesh, SPIFFS, &Serial);
+    Serial.println("Akita Courier initialized.");
 
     // --- Create Test Files (Optional) ---
     createTestFiles();
@@ -86,34 +86,34 @@ void loop() {
         mesh.releaseReceiveBuffer();  // IMPORTANT: Release buffer after processing
     }
 
-    // --- Update the Akita ZModem State Machine ---
-    AkitaMeshZmodem::TransferState currentState = akitaZmodem.loop();
+    // --- Update the Akita Courier State Machine ---
+    AkitaCourier::TransferState currentState = courier.loop();
 
     // --- Optional: Provide feedback based on state changes ---
-    static AkitaMeshZmodem::TransferState lastReportedState = AkitaMeshZmodem::TransferState::IDLE;
+    static AkitaCourier::TransferState lastReportedState = AkitaCourier::TransferState::IDLE;
 
     if (currentState != lastReportedState) {
         switch (currentState) {
-            case AkitaMeshZmodem::TransferState::IDLE:
-                 if (lastReportedState != AkitaMeshZmodem::TransferState::IDLE) {
-                     Serial.println("[ZModem Status: IDLE]");
+            case AkitaCourier::TransferState::IDLE:
+                 if (lastReportedState != AkitaCourier::TransferState::IDLE) {
+                     Serial.println("[Akita Courier status: IDLE]");
                  }
                 break;
-            case AkitaMeshZmodem::TransferState::SENDING:
-                Serial.println("[ZModem Status: SENDING]");
+            case AkitaCourier::TransferState::SENDING:
+                Serial.println("[Akita Courier status: SENDING]");
                 break;
-            case AkitaMeshZmodem::TransferState::RECEIVING:
-                Serial.println("[ZModem Status: RECEIVING]");
+            case AkitaCourier::TransferState::RECEIVING:
+                Serial.println("[Akita Courier status: RECEIVING]");
                 break;
-            case AkitaMeshZmodem::TransferState::COMPLETE:
-                Serial.println("[ZModem Status: COMPLETE]");
-                akitaZmodem.reset();
-                currentState = AkitaMeshZmodem::TransferState::IDLE;
+            case AkitaCourier::TransferState::COMPLETE:
+                Serial.println("[Akita Courier status: COMPLETE]");
+                courier.reset();
+                currentState = AkitaCourier::TransferState::IDLE;
                 break;
-            case AkitaMeshZmodem::TransferState::ERROR:
-                Serial.println("[ZModem Status: ERROR]");
-                akitaZmodem.reset();
-                currentState = AkitaMeshZmodem::TransferState::IDLE;
+            case AkitaCourier::TransferState::ERROR:
+                Serial.println("[Akita Courier status: ERROR]");
+                courier.reset();
+                currentState = AkitaCourier::TransferState::IDLE;
                 break;
         }
         lastReportedState = currentState; // Update last reported state
@@ -145,18 +145,18 @@ void onMeshtasticReceived(ReceivedPacket& packet) {
         const char* args = NULL;
         bool isSend = false;
         if (strcmp(msg, "ABORT") == 0) {
-            if (akitaZmodem.isBusy()) {
-                akitaZmodem.abortTransfer();
+            if (courier.isBusy()) {
+                courier.abortTransfer();
                 Serial.println("Transfer aborted.");
             } else {
-                akitaZmodem.reset();
+                courier.reset();
                 Serial.println("No active transfer.");
             }
             return;
         } else if (strcmp(msg, "STATUS") == 0) {
-            Serial.print("State: "); Serial.print((int)akitaZmodem.getCurrentState());
-            Serial.print(" bytes: "); Serial.print(akitaZmodem.getBytesTransferred());
-            Serial.print(" / "); Serial.println(akitaZmodem.getTotalFileSize());
+            Serial.print("State: "); Serial.print((int)courier.getCurrentState());
+            Serial.print(" bytes: "); Serial.print(courier.getBytesTransferred());
+            Serial.print(" / "); Serial.println(courier.getTotalFileSize());
             return;
         } else if (strncmp(msg, "SEND:", 5) == 0) {
             isSend = true;
@@ -169,9 +169,9 @@ void onMeshtasticReceived(ReceivedPacket& packet) {
             return;
         }
 
-        if (akitaZmodem.isBusy()) {
+        if (courier.isBusy()) {
             Serial.println("Ignoring command: Transfer already in progress.");
-            Serial.print("Current state: "); Serial.println((int)akitaZmodem.getCurrentState());
+            Serial.print("Current state: "); Serial.println((int)courier.getCurrentState());
             return;
         }
         
@@ -186,7 +186,7 @@ void onMeshtasticReceived(ReceivedPacket& packet) {
             char out[160];
             snprintf(out, sizeof(out), "Initiating RECEIVE to file: %s", filename);
             Serial.println(out);
-            if (!akitaZmodem.startReceive(filename)) {
+            if (!courier.startReceive(filename)) {
                 Serial.println("-> Failed to initiate receive operation.");
             } else {
                  Serial.println("-> Receive operation started. Waiting for sender...");
@@ -228,7 +228,7 @@ void onMeshtasticReceived(ReceivedPacket& packet) {
         char out2[192];
         snprintf(out2, sizeof(out2), "Initiating SEND for file: %s to Node 0x%lX", filename, (unsigned long)destNodeId);
         Serial.println(out2);
-        if (!akitaZmodem.startSend(filename, destNodeId)) {
+        if (!courier.startSend(filename, destNodeId)) {
             Serial.println("-> Failed to initiate send operation.");
         } else {
              Serial.println("-> Send operation started successfully.");
@@ -239,9 +239,9 @@ void onMeshtasticReceived(ReceivedPacket& packet) {
     } else if (packet.isValid && packet.decoded.portnum == AKZ_ZMODEM_DATA_PORTNUM) {
         
         // This is a data packet, feed it to the library
-        if (akitaZmodem.isBusy()) {
+        if (courier.isBusy()) {
             Serial.print("."); // Indicate data packet received
-            akitaZmodem.processDataPacket(packet);
+            courier.processDataPacket(packet);
         } else {
             // Not expecting data, ignore it
         }
@@ -258,7 +258,7 @@ void createTestFiles() {
     if (!fileTxt) {
         Serial.println("Failed to open!");
     } else {
-        fileTxt.println("Hello from Akita Meshtastic ZModem!");
+        fileTxt.println("Hello from Akita Courier for Meshtastic!");
         fileTxt.println("This is line 2.");
         for (int i = 0; i < 10; i++) {
             fileTxt.print("Line "); fileTxt.print(i + 3); fileTxt.println("abcdefghijklmnopqrstuvwxyz0123456789");
