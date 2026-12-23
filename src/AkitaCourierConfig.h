@@ -7,7 +7,7 @@
  * @version 1.1.0
  * @date 2025-11-17 // Updated date
  *
- * @copyright Copyright (c) 2025 Akita Engineering
+ * @copyright Copyright (C) 2024-2026 Akita Labs Inc.
  *
  */
 

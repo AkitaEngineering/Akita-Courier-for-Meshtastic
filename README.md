@@ -75,4 +75,4 @@ The native tests exercise the protocol, mesh transport and command handler. The 
 
 Akita Courier for Meshtastic is distributed under the [GNU General Public License v3.0](LICENSE). See the [license notice](LICENSE_NOTICE.md) and [contribution guide](CONTRIBUTING.md).
 
-Copyright (c) 2024-2026 Akita Engineering
+Copyright (C) 2024-2026 Akita Labs Inc.

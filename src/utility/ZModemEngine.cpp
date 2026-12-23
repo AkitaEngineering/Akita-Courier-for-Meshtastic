@@ -1,6 +1,7 @@
 /**
  * @file ZModemEngine.cpp
  * @author Akita Engineering
+ * @copyright Copyright (C) 2024-2026 Akita Labs Inc.
  * @brief Internal ZModem Implementation.
  * "Commercial Grade" robustness: Self-contained, CRC16, Non-blocking.
  * @version 1.1.0

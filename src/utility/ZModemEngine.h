@@ -1,6 +1,7 @@
 /**
  * @file ZModemEngine.h
  * @author Akita Engineering
+ * @copyright Copyright (C) 2024-2026 Akita Labs Inc.
  * @brief Internal, non-blocking ZModem Protocol Engine.
  * Replaces external dependencies to ensure stability and availability.
  * Implements Core ZModem logic for Node-to-Node binary transfer.
